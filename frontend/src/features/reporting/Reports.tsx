@@ -21,7 +21,15 @@ const REPORTS: ReportDef[] = [
     filename: "membership-roster.csv",
     title: "Membership Roster",
     description:
-      "Every member in your access scope, with status, Report 20 match, spouse and beneficiary counts.",
+      "Every member in your access scope, with membership status, recorded portal self-sign-up completion and date, Report 20 match, spouse and beneficiary counts.",
+  },
+  {
+    key: "registered-members",
+    path: "/reports/registered-members.csv",
+    filename: "registered-members.csv",
+    title: "Registered Members",
+    description:
+      "Members with recorded completion of portal self-sign-up, with name, staff ID, current district and region, and completion date. Historical sign-ups without a completion record are excluded.",
   },
   {
     key: "reconciliation",

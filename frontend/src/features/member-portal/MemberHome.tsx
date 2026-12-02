@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { BeneficiaryForm } from "./BeneficiaryForm";
 import { MemberDetailsForm } from "./MemberDetailsForm";
+import { MemberEmailForm } from "./MemberEmailForm";
 import {
   type Beneficiary,
   BENEFIT_LABELS,
@@ -36,6 +37,8 @@ export default function MemberHome({ section = "profile" }: { section?: MemberPo
   const [requestsError, setRequestsError] = useState("");
   const [editingProfile, setEditingProfile] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
+  const [editingEmail, setEditingEmail] = useState(false);
+  const [emailSaved, setEmailSaved] = useState(false);
   const [editingSpouse, setEditingSpouse] = useState(false);
   const [addingBeneficiary, setAddingBeneficiary] = useState(false);
   const [editingBeneficiaryId, setEditingBeneficiaryId] = useState<number | null>(null);
@@ -501,7 +504,36 @@ export default function MemberHome({ section = "profile" }: { section?: MemberPo
                           </dd>
                         </div>
                       ))}
+                      <div className="grid gap-1 py-3 sm:grid-cols-[150px_1fr]">
+                        <dt className="text-[11.5px] text-text-muted">Email address</dt>
+                        <dd className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] font-semibold text-ink">
+                          <span className="wrap-anywhere">{profile.email ?? "Not provided"}</span>
+                          {!editingEmail && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEmailSaved(false);
+                                setEditingEmail(true);
+                              }}
+                              className="text-xs font-bold text-action-primary underline-offset-2 hover:underline"
+                            >
+                              {profile.email ? "Change" : "Add email"}
+                            </button>
+                          )}
+                          {emailSaved && !editingEmail && (
+                            <span
+                              role="status"
+                              className="rounded-full bg-success-soft px-2 py-0.5 text-[9px] font-bold text-success"
+                            >
+                              Updated
+                            </span>
+                          )}
+                        </dd>
+                      </div>
                     </dl>
+                    <p className="mt-1 text-[10.5px] text-text-muted">
+                      Your email updates right away and does not need approval.
+                    </p>
                   </div>
                   <div className="px-5 py-5 sm:px-6">
                     <h3 className="text-[11px] font-bold uppercase tracking-[0.08em] text-text-muted">
@@ -528,6 +560,16 @@ export default function MemberHome({ section = "profile" }: { section?: MemberPo
                     </p>
                   </div>
                 </div>
+                {editingEmail && (
+                  <MemberEmailForm
+                    currentEmail={profile.email}
+                    onClose={() => setEditingEmail(false)}
+                    onSaved={(email) => {
+                      setProfile((current) => (current ? { ...current, email } : current));
+                      setEmailSaved(true);
+                    }}
+                  />
+                )}
                 {editingProfile && (
                   <MemberDetailsForm
                     profile={profile}

@@ -605,3 +605,97 @@ authRouter.post("/set-email", authenticate, setEmailRateLimiter, async (request,
   });
   response.json({ success: true, user: updated });
 });
+
+// The signed-in staff member's own account, for the Profile page. Any role may read its own
+// record; managing other accounts stays behind /api/users. Scope ids are resolved to names here
+// so the page doesn't need the geography lists.
+authRouter.get("/profile", authenticate, async (_request, response) => {
+  const actor = response.locals.user as AuthenticatedUser;
+  const profile = await prisma.user.findUnique({
+    where: { id: actor.id },
+    select: { ...publicUserSelect, phone: true, createdAt: true },
+  });
+  if (!profile) {
+    response.status(404).json({ success: false, message: "Account not found" });
+    return;
+  }
+  const [regions, districts] = await Promise.all([
+    profile.regionIds.length
+      ? prisma.region.findMany({
+          where: { id: { in: profile.regionIds } },
+          select: { id: true, name: true },
+          orderBy: { name: "asc" },
+        })
+      : [],
+    profile.districtIds.length
+      ? prisma.district.findMany({
+          where: { id: { in: profile.districtIds } },
+          select: { id: true, name: true },
+          orderBy: { name: "asc" },
+        })
+      : [],
+  ]);
+  response.json({ success: true, data: { ...profile, regions, districts } });
+});
+
+// Self-service password change for an already set-up account. Same rules as /complete-setup
+// (new must differ from current, no common passwords), but it keeps this browser signed in and
+// signs out every other session.
+authRouter.patch("/password", authenticate, async (request, response) => {
+  const actor = response.locals.user as AuthenticatedUser;
+  const parsed = completeSetupSchema.safeParse(request.body);
+  if (!parsed.success) {
+    response.status(400).json({
+      success: false,
+      message: parsed.error.issues[0]?.message ?? "Invalid request",
+      errors: parsed.error.issues.map((issue) => ({
+        field: issue.path.join("."),
+        message: issue.message,
+      })),
+    });
+    return;
+  }
+
+  const dbUser = await prisma.user.findUnique({
+    where: { id: actor.id },
+    omit: { passwordHash: false },
+  });
+  // 400 rather than 401: a 401 makes the client treat the session itself as expired.
+  if (!dbUser || !(await argon2.verify(dbUser.passwordHash, parsed.data.currentPassword))) {
+    response.status(400).json({
+      success: false,
+      message: "Current password is incorrect",
+      errors: [{ field: "currentPassword", message: "Current password is incorrect" }],
+    });
+    return;
+  }
+
+  const currentToken = request.cookies[env.REFRESH_COOKIE_NAME] as string | undefined;
+  const passwordHash = await hashPassword(parsed.data.newPassword);
+  await prisma.$transaction(async (tx) => {
+    await tx.user.update({ where: { id: actor.id }, data: { passwordHash } });
+    await tx.refreshToken.updateMany({
+      where: {
+        userId: actor.id,
+        revokedAt: null,
+        ...(currentToken ? { tokenHash: { not: hashRefreshToken(currentToken) } } : {}),
+      },
+      data: { revokedAt: new Date() },
+    });
+    // A reset link already in someone's inbox must not undo the change.
+    await invalidatePasswordResetTokens(tx, actor.id);
+  });
+  await invalidateStaffAuth(actor.id);
+  await recordAudit({
+    request,
+    actor,
+    action: "USER_PASSWORD_CHANGED",
+    entityType: "USER",
+    entityId: actor.id,
+    description: `${actor.fullName} changed their own password`,
+  });
+  response.json({
+    success: true,
+    message: "Password updated; your other sessions were signed out",
+  });
+});

@@ -14,11 +14,11 @@ export default function Navbar({ isSidebarOpen, onToggleSidebar }: NavbarProps) 
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const accountButtonRef = useRef<HTMLButtonElement>(null);
-  const signOutButtonRef = useRef<HTMLButtonElement>(null);
+  const profileButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!menuOpen) return;
-    signOutButtonRef.current?.focus();
+    profileButtonRef.current?.focus();
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setMenuOpen(false);
@@ -113,7 +113,29 @@ export default function Navbar({ isSidebarOpen, onToggleSidebar }: NavbarProps) 
                 className="absolute right-0 top-[calc(100%+8px)] z-60 min-w-42.5 overflow-hidden rounded-xl border border-border-default bg-white shadow-popover"
               >
                 <button
-                  ref={signOutButtonRef}
+                  ref={profileButtonRef}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    navigate("/profile");
+                  }}
+                  className="flex w-full items-center gap-2.25 px-3.5 py-2.5 text-left text-[12.5px] font-semibold text-text-strong transition-colors hover:bg-surface-subtle"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    className="h-3.5 w-3.5 shrink-0"
+                  >
+                    <circle cx="12" cy="8" r="4" />
+                    <path d="M4 21a8 8 0 0 1 16 0" />
+                  </svg>
+                  Profile
+                </button>
+                <div className="border-t border-border-default" />
+                <button
                   type="button"
                   role="menuitem"
                   onClick={handleLogout}

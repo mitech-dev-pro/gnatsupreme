@@ -7,6 +7,11 @@ import { authenticate, type AuthenticatedUser } from "../../middleware/authentic
 import { authorizeRoles } from "../../middleware/authorize.js";
 import { recordAudit } from "../audit/audit.service.js";
 import { memberScope } from "../members/member.access.js";
+import {
+  registeredMemberBatch,
+  selfSignupDates,
+  type RegistrationCursor,
+} from "./registration.report.js";
 
 export const reportRouter = Router();
 
@@ -100,6 +105,8 @@ reportRouter.get("/membership.csv", async (request, response) => {
       "Spouse",
       "Beneficiaries",
       "Created",
+      "Portal Self-sign-up",
+      "Self-sign-up Completed On",
     ],
     async (emit) => {
       let cursor: number | undefined;
@@ -126,7 +133,11 @@ reportRouter.get("/membership.csv", async (request, response) => {
           take: BATCH_SIZE,
           ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
         });
+        // A password may have been issued by staff. Only the account-setup event
+        // confirms self-sign-up; query just this scoped batch, using the audit index.
+        const completedSignups = await selfSignupDates(rows.map((row) => row.id));
         for (const row of rows) {
+          const completedAt = completedSignups.get(String(row.id));
           await emit([
             row.controllerId,
             row.fullName,
@@ -139,10 +150,36 @@ reportRouter.get("/membership.csv", async (request, response) => {
             row.spouse ? "Yes" : "No",
             row._count.beneficiaries,
             row.createdAt,
+            completedAt ? "Completed" : "No completion recorded",
+            completedAt ?? "",
           ]);
         }
         total += rows.length;
         cursor = rows.at(-1)?.id;
+        if (rows.length < BATCH_SIZE) break;
+      } while (cursor);
+      return total;
+    },
+  );
+});
+
+reportRouter.get("/registered-members.csv", async (request, response) => {
+  const user = currentUser(response);
+  await sendReport(
+    request,
+    response,
+    "registered-members.csv",
+    ["Member Name", "Staff ID", "District", "Region", "Completed Date"],
+    async (emit) => {
+      let cursor: RegistrationCursor | undefined;
+      let total = 0;
+      do {
+        const rows = await registeredMemberBatch(user, cursor, BATCH_SIZE);
+        for (const row of rows) {
+          await emit([row.fullName, row.controllerId, row.district, row.region, row.completedAt]);
+        }
+        total += rows.length;
+        cursor = rows.at(-1);
         if (rows.length < BATCH_SIZE) break;
       } while (cursor);
       return total;

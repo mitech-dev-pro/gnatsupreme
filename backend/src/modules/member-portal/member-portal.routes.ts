@@ -25,6 +25,7 @@ import {
 import { recordAudit } from "../audit/audit.service.js";
 import { createChangeRequestSchema } from "../workflows/workflow.schemas.js";
 import { onboardingDetailsSchema } from "../member-auth/member-auth.schemas.js";
+import { verifyMemberPassword } from "../member-auth/member-auth.tokens.js";
 import { notifyMember } from "../notifications/notification.service.js";
 import { claimsProvider } from "../claims/mankrado.provider.js";
 import { ClaimsProviderUnavailableError } from "../claims/claims.provider.js";
@@ -69,6 +70,7 @@ memberPortalRouter.get("/profile", async (_request, response) => {
         ghanaCardId: true,
         phone: true,
         phoneVerifiedAt: true,
+        email: true,
         school: true,
         status: true,
         report20Matched: true,
@@ -114,6 +116,92 @@ memberPortalRouter.patch("/profile-completion/dismiss", async (request, response
     afterData: { profileCompletionDismissedAt: dismissedAt },
   });
   response.json({ success: true, data: { dismissedAt } });
+});
+
+// The member's email is a contact/sign-in-recovery channel, not a membership record, so it is
+// updated directly instead of going through a staff-reviewed change request. The current password
+// is required because the email controls password resets: a briefly unattended session must not
+// be enough to redirect account recovery to someone else's inbox.
+const updateMemberEmailSchema = z.object({
+  email: z.string().trim().toLowerCase().email("Enter a valid email address").max(254),
+  currentPassword: z.string().max(128).optional(),
+});
+
+memberPortalRouter.patch("/email", async (request, response) => {
+  const parsed = updateMemberEmailSchema.safeParse(request.body);
+  if (!parsed.success) {
+    response.status(400).json({
+      success: false,
+      message: parsed.error.issues[0]?.message ?? "Enter a valid email address",
+      errors: parsed.error.issues.map((issue) => ({
+        field: issue.path.join("."),
+        message: issue.message,
+      })),
+    });
+    return;
+  }
+  const currentMember = member(response);
+  const existing = await prisma.member.findUnique({
+    where: { id: currentMember.id },
+    select: { id: true, email: true, passwordHash: true },
+  });
+  if (!existing) {
+    response.status(404).json({ success: false, message: "Membership not found" });
+    return;
+  }
+  if (existing.passwordHash) {
+    const currentPassword = parsed.data.currentPassword ?? "";
+    if (!currentPassword || !(await verifyMemberPassword(existing.passwordHash, currentPassword))) {
+      response.status(400).json({
+        success: false,
+        message: "Your current password is incorrect",
+        errors: [{ field: "currentPassword", message: "Your current password is incorrect" }],
+      });
+      return;
+    }
+  }
+  const email = parsed.data.email;
+  if (existing.email === email) {
+    response.json({ success: true, data: { email } });
+    return;
+  }
+  const duplicate = await prisma.member.findUnique({ where: { email }, select: { id: true } });
+  if (duplicate && duplicate.id !== existing.id) {
+    response.status(409).json({
+      success: false,
+      message: "This email is already registered to another membership.",
+    });
+    return;
+  }
+  try {
+    await prisma.$transaction([
+      prisma.member.update({ where: { id: existing.id }, data: { email } }),
+      // Reset links already sent to the old address must stop working once it is replaced.
+      prisma.memberPasswordResetToken.updateMany({
+        where: { memberId: existing.id, consumedAt: null },
+        data: { consumedAt: new Date() },
+      }),
+    ]);
+  } catch (error) {
+    if ((error as { code?: string }).code === "P2002") {
+      response.status(409).json({
+        success: false,
+        message: "This email is already registered to another membership.",
+      });
+      return;
+    }
+    throw error;
+  }
+  await recordAudit({
+    request,
+    action: "MEMBER_EMAIL_UPDATED",
+    entityType: "MEMBER",
+    entityId: existing.id,
+    description: `Member ${currentMember.controllerId} updated their email address`,
+    beforeData: { email: existing.email },
+    afterData: { email },
+  });
+  response.json({ success: true, data: { email } });
 });
 
 memberPortalRouter.patch("/profile-completion/spouse-declaration", async (request, response) => {

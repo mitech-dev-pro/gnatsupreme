@@ -27,6 +27,7 @@ const MemberPortalLayout = lazy(() => import("@/components/member/MemberPortalLa
 const ChangeRequests = lazy(() => import("@/pages/members/ChangeRequests"));
 const PendingApprovals = lazy(() => import("@/pages/members/PendingApprovals"));
 const Settings = lazy(() => import("@/pages/Settings"));
+const Profile = lazy(() => import("@/pages/Profile"));
 // const Transfers = lazy(() => import("@/pages/Transfers"));
 const Claims = lazy(() => import("@/pages/Claims"));
 const ClaimNew = lazy(() => import("@/pages/ClaimNew"));
@@ -102,6 +103,7 @@ export default function App() {
                     }
                   />
                   <Route path="/settings" element={<Settings />} />
+                  <Route path="/profile" element={<Profile />} />
                   <Route path="/unauthorized" element={<Unauthorized />} />
                   <Route path="*" element={<NotFound />} />
                 </Route>

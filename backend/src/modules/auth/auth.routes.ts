@@ -4,7 +4,11 @@ import { Router, type Request, type Response } from "express";
 import { env } from "../../config/env.js";
 import { prisma } from "../../lib/prisma.js";
 import { logger } from "../../lib/logger.js";
-import { authenticate } from "../../middleware/authenticate.js";
+import { z } from "zod";
+
+import { invalidateStaffAuth } from "../../lib/auth-cache.js";
+import { authenticate, type AuthenticatedUser } from "../../middleware/authenticate.js";
+import { staffPasswordSchema } from "../users/user.schemas.js";
 import { loginRateLimiter, refreshRateLimiter } from "../../middleware/rate-limit.js";
 import { loginSchema } from "./auth.schemas.js";
 import { recordAudit } from "../audit/audit.service.js";
@@ -236,4 +240,106 @@ authRouter.post("/logout", async (request, response) => {
 
 authRouter.get("/me", authenticate, (_request, response) => {
   response.status(200).json({ success: true, user: response.locals.user });
+});
+
+// The signed-in staff member's own account, for the Profile page. Any role may read its own
+// record; managing other accounts stays behind /api/users.
+authRouter.get("/profile", authenticate, async (_request, response) => {
+  const current = response.locals.user as AuthenticatedUser;
+  const profile = await prisma.user.findUnique({
+    where: { id: current.id },
+    select: {
+      ...publicUserSelect,
+      createdAt: true,
+      region: { select: { id: true, name: true } },
+      district: { select: { id: true, name: true } },
+    },
+  });
+  if (!profile) {
+    response.status(404).json({ success: false, message: "Account not found" });
+    return;
+  }
+  response.json({ success: true, data: profile });
+});
+
+const changeOwnPasswordSchema = z.object({
+  currentPassword: z.string().min(1, "Enter your current password").max(128),
+  newPassword: staffPasswordSchema,
+});
+
+authRouter.patch("/password", authenticate, async (request, response) => {
+  const parsed = changeOwnPasswordSchema.safeParse(request.body);
+  if (!parsed.success) {
+    response.status(400).json({
+      success: false,
+      message: parsed.error.issues[0]?.message ?? "Invalid request",
+      errors: parsed.error.issues.map((issue) => ({
+        field: issue.path.join("."),
+        message: issue.message,
+      })),
+    });
+    return;
+  }
+  const current = response.locals.user as AuthenticatedUser;
+  const user = await prisma.user.findUnique({
+    where: { id: current.id },
+    omit: { passwordHash: false },
+  });
+  if (!user || !(await argon2.verify(user.passwordHash, parsed.data.currentPassword))) {
+    response.status(400).json({
+      success: false,
+      message: "Your current password is incorrect",
+      errors: [{ field: "currentPassword", message: "Your current password is incorrect" }],
+    });
+    return;
+  }
+  if (await argon2.verify(user.passwordHash, parsed.data.newPassword)) {
+    response.status(400).json({
+      success: false,
+      message: "Choose a password different from your current one",
+      errors: [
+        { field: "newPassword", message: "Choose a password different from your current one" },
+      ],
+    });
+    return;
+  }
+
+  // Sign out every other session but keep this browser signed in.
+  const currentToken = request.cookies[env.REFRESH_COOKIE_NAME] as string | undefined;
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: user.id },
+      data: {
+        passwordHash: await argon2.hash(parsed.data.newPassword, {
+          type: argon2.argon2id,
+          memoryCost: 19_456,
+          timeCost: 2,
+          parallelism: 1,
+        }),
+      },
+    }),
+    prisma.refreshToken.updateMany({
+      where: {
+        userId: user.id,
+        revokedAt: null,
+        ...(currentToken ? { tokenHash: { not: hashRefreshToken(currentToken) } } : {}),
+      },
+      data: { revokedAt: new Date() },
+    }),
+  ]);
+  await invalidateStaffAuth(user.id);
+  await recordAudit({
+    request,
+    actor: current,
+    action: "USER_PASSWORD_CHANGED",
+    entityType: "USER",
+    entityId: user.id,
+    description: `${user.fullName} changed their own password`,
+    regionId: user.regionId,
+    districtId: user.districtId,
+  });
+  response.json({
+    success: true,
+    message: "Password updated; your other sessions were signed out",
+  });
 });

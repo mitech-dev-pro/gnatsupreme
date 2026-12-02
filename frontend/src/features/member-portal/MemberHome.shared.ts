@@ -17,6 +17,7 @@ export type MemberProfile = {
   ghanaCardId: string | null;
   phone: string | null;
   phoneVerifiedAt: string | null;
+  email: string | null;
   school: string;
   status: string;
   report20Matched: boolean;

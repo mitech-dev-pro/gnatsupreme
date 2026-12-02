@@ -30,8 +30,8 @@ const jsonRateLimitHandler = (limiter: string) => (request: Request, response: R
 };
 
 export const apiRateLimiter = rateLimit({
-  windowMs: 15 * 60 * 1_000,
-  limit: 400,
+  windowMs: 300 * 60 * 1_000,
+  limit: 4000,
   standardHeaders: true,
   legacyHeaders: false,
   handler: jsonRateLimitHandler("api"),

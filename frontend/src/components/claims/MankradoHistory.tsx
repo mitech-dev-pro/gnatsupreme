@@ -98,7 +98,7 @@ export default function MankradoHistory({
                   Claim date
                 </th>
                 <th scope="col" className="p-2 text-right">
-                  Amount payable — reported by Claims Portal
+                  Amount payable
                 </th>
                 <th scope="col" className="p-2">
                   Claim status

@@ -37,9 +37,18 @@ function fieldErrors(apiError: ApiErrorBody, fields: string[]) {
 }
 
 export default function Profile() {
-  const { setEmail } = useAuth();
+  const { setEmail, updateProfile } = useAuth();
   const [profile, setProfile] = useState<StaffProfile | null>(null);
   const [loadError, setLoadError] = useState("");
+
+  const [editingDetails, setEditingDetails] = useState(false);
+  const [fullName, setFullName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [detailsPassword, setDetailsPassword] = useState("");
+  const [detailsErrors, setDetailsErrors] = useState<Record<string, string>>({});
+  const [detailsError, setDetailsError] = useState("");
+  const [detailsSuccess, setDetailsSuccess] = useState("");
+  const [savingDetails, setSavingDetails] = useState(false);
 
   const [editingEmail, setEditingEmail] = useState(false);
   const [newEmail, setNewEmail] = useState("");
@@ -69,6 +78,56 @@ export default function Profile() {
       });
     return () => controller.abort();
   }, []);
+
+  const openDetailsForm = () => {
+    if (!profile) return;
+    setFullName(profile.fullName);
+    setPhone(profile.phone ?? "");
+    setDetailsPassword("");
+    setDetailsErrors({});
+    setDetailsError("");
+    setDetailsSuccess("");
+    setEditingDetails(true);
+  };
+
+  const phoneChanged = profile !== null && phone.trim() !== (profile.phone ?? "");
+  const nameChanged = profile !== null && fullName.trim() !== profile.fullName;
+
+  const saveDetails = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!nameChanged && !phoneChanged) {
+      setEditingDetails(false);
+      return;
+    }
+    setDetailsErrors({});
+    setDetailsError("");
+    setSavingDetails(true);
+    try {
+      const user = await updateProfile({
+        ...(nameChanged ? { fullName: fullName.trim() } : {}),
+        ...(phoneChanged ? { phone: phone.trim() || null, currentPassword: detailsPassword } : {}),
+      });
+      setProfile((current) =>
+        current
+          ? {
+              ...current,
+              fullName: user.fullName,
+              phone: user.phone,
+            }
+          : current,
+      );
+      setEditingDetails(false);
+      setDetailsSuccess("Your details were updated.");
+    } catch (err: unknown) {
+      const apiError = getApiError(err);
+      const errors = fieldErrors(apiError, ["fullName", "phone", "currentPassword"]);
+      setDetailsErrors(errors);
+      if (Object.keys(errors).length === 0)
+        setDetailsError(apiError.message || "Unable to update your details.");
+    } finally {
+      setSavingDetails(false);
+    }
+  };
 
   const closeEmailForm = () => {
     setEditingEmail(false);
@@ -190,6 +249,11 @@ export default function Profile() {
             </h2>
             <p className="text-sm text-text-muted">{formatRole(profile.role)}</p>
           </div>
+          {!editingDetails && (
+            <Button variant="secondary" size="sm" className="ml-auto" onClick={openDetailsForm}>
+              Edit details
+            </Button>
+          )}
         </div>
         <dl className="divide-y divide-border-default px-6">
           <div className="grid gap-1 py-3 sm:grid-cols-[180px_1fr]">
@@ -217,6 +281,73 @@ export default function Profile() {
             </div>
           ))}
         </dl>
+
+        {detailsSuccess && (
+          <div className="px-6 pb-3">
+            <Alert tone="success">{detailsSuccess}</Alert>
+          </div>
+        )}
+
+        {editingDetails && (
+          <form
+            onSubmit={saveDetails}
+            className="grid gap-4 border-t border-border-default px-6 py-5"
+          >
+            <div>
+              <h3 className="text-base font-bold text-text-strong">Edit your details</h3>
+              <p className="mt-0.5 text-xs text-text-muted">
+                Changes are saved straight away and don't need approval.
+              </p>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <InputField
+                label="Full name"
+                autoComplete="name"
+                value={fullName}
+                onChange={(event) => setFullName(event.target.value)}
+                error={detailsErrors.fullName}
+                minLength={2}
+                maxLength={120}
+                required
+              />
+              <InputField
+                label="Phone number"
+                type="tel"
+                autoComplete="tel"
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+                error={detailsErrors.phone}
+                hint="You can also sign in with this number."
+                maxLength={32}
+              />
+            </div>
+            {phoneChanged && (
+              <InputField
+                label="Current password"
+                type="password"
+                autoComplete="current-password"
+                value={detailsPassword}
+                onChange={(event) => setDetailsPassword(event.target.value)}
+                error={detailsErrors.currentPassword}
+                hint="Needed because your phone number is used to sign in."
+                required
+              />
+            )}
+            {detailsError && <Alert tone="error">{detailsError}</Alert>}
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" loading={savingDetails} loadingLabel="Saving…">
+                Save details
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => setEditingDetails(false)}
+                disabled={savingDetails}
+              >
+                Cancel
+              </Button>
+            </div>
+          </form>
+        )}
 
         {emailSuccess && (
           <div className="px-6 pb-3">
@@ -279,7 +410,7 @@ export default function Profile() {
         )}
 
         <p className="border-t border-border-default px-6 py-4 text-xs text-text-muted">
-          To change your name, phone number, role or access scope, ask a national administrator.
+          Your role and access scope are set by a national administrator.
         </p>
       </section>
 

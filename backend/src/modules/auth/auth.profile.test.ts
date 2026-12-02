@@ -138,3 +138,87 @@ test("a new password that breaks the rules is rejected before checking the accou
   assert.equal(lookup.mock.callCount(), 0);
   assert.equal(transaction.mock.callCount(), 0);
 });
+
+const updateProfile = handlerFor("/profile", "patch");
+
+function stubProfileWrites(t: TestContext, existing: Record<string, unknown>) {
+  stub(t, Redis.prototype, "connect", async () => undefined);
+  stub(t, Redis.prototype, "del", async () => 1);
+  stub(t, prisma.auditLog, "create", async (args: unknown) => args);
+  stub(t, prisma.user, "findUnique", async () => existing);
+  const update = stub(t, prisma.user, "update", async (args: unknown) => args);
+  stub(t, prisma.user, "findUniqueOrThrow", async () => ({ ...staff, phone: "0241234567" }));
+  return update;
+}
+
+test("staff update their own name immediately, without a password or approval", async (t) => {
+  const passwordHash = await argon2.hash(OLD);
+  const update = stubProfileWrites(t, { ...staff, phone: null, isActive: true, passwordHash });
+
+  const res = response();
+  await updateProfile(request({ fullName: "Ama K. Mensah" }), res);
+
+  assert.equal(res.code, 200);
+  assert.deepEqual(update.mock.calls[0]?.arguments[0], {
+    where: { id: 3 },
+    data: { fullName: "Ama K. Mensah" },
+  });
+});
+
+test("role and access scope cannot be changed through the profile endpoint", async (t) => {
+  const passwordHash = await argon2.hash(OLD);
+  const update = stubProfileWrites(t, { ...staff, phone: null, isActive: true, passwordHash });
+
+  const res = response();
+  await updateProfile(
+    request({ fullName: "Ama Mensah II", role: "SUPER_ADMIN", regionIds: [], districtIds: [] }),
+    res,
+  );
+
+  assert.equal(res.code, 200);
+  const saved = update.mock.calls[0]?.arguments[0] as { data: Record<string, unknown> };
+  assert.deepEqual(Object.keys(saved.data), ["fullName"]);
+});
+
+test("changing the phone requires the current password", async (t) => {
+  const passwordHash = await argon2.hash(OLD);
+  const update = stubProfileWrites(t, { ...staff, phone: null, isActive: true, passwordHash });
+
+  for (const currentPassword of [undefined, "WrongPassword1"]) {
+    const res = response();
+    await updateProfile(request({ phone: "024 123 4567", currentPassword }), res);
+    assert.equal(res.code, 400);
+  }
+  assert.equal(update.mock.callCount(), 0);
+});
+
+test("a phone change with the right password is normalized and saved", async (t) => {
+  const passwordHash = await argon2.hash(OLD);
+  const update = stubProfileWrites(t, { ...staff, phone: null, isActive: true, passwordHash });
+
+  const res = response();
+  await updateProfile(request({ phone: "+233 24 123 4567", currentPassword: OLD }), res);
+
+  assert.equal(res.code, 200);
+  assert.deepEqual(update.mock.calls[0]?.arguments[0], {
+    where: { id: 3 },
+    data: { phone: "0241234567" },
+  });
+});
+
+test("a phone-only account cannot remove its phone number", async (t) => {
+  const passwordHash = await argon2.hash(OLD);
+  const update = stubProfileWrites(t, {
+    ...staff,
+    email: null,
+    phone: "0241234567",
+    isActive: true,
+    passwordHash,
+  });
+
+  const res = response();
+  await updateProfile(request({ phone: "", currentPassword: OLD }), res);
+
+  assert.equal(res.code, 400);
+  assert.equal(update.mock.callCount(), 0);
+});

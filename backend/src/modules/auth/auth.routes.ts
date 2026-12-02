@@ -33,6 +33,7 @@ import {
   loginSchema,
   resetPasswordSchema,
   setEmailSchema,
+  updateOwnProfileSchema,
 } from "./auth.schemas.js";
 import { recordAudit } from "../audit/audit.service.js";
 import {
@@ -636,6 +637,101 @@ authRouter.get("/profile", authenticate, async (_request, response) => {
       : [],
   ]);
   response.json({ success: true, data: { ...profile, regions, districts } });
+});
+
+// Self-service edits to the signed-in staff member's own name and phone. Applied immediately --
+// no national-admin approval. Role and access scope are not editable here (see the schema).
+authRouter.patch("/profile", authenticate, async (request, response) => {
+  const actor = response.locals.user as AuthenticatedUser;
+  const parsed = updateOwnProfileSchema.safeParse(request.body);
+  if (!parsed.success) {
+    response.status(400).json({
+      success: false,
+      message: parsed.error.issues[0]?.message ?? "Invalid request",
+      errors: parsed.error.issues.map((issue) => ({
+        field: issue.path.join("."),
+        message: issue.message,
+      })),
+    });
+    return;
+  }
+
+  const dbUser = await prisma.user.findUnique({
+    where: { id: actor.id },
+    omit: { passwordHash: false },
+  });
+  if (!dbUser || !dbUser.isActive) {
+    response.status(401).json({ success: false, message: "Authentication required" });
+    return;
+  }
+
+  const data: { fullName?: string; phone?: string | null } = {};
+  if (parsed.data.fullName !== undefined && parsed.data.fullName !== dbUser.fullName) {
+    data.fullName = parsed.data.fullName;
+  }
+  if (parsed.data.phone !== undefined && parsed.data.phone !== dbUser.phone) {
+    data.phone = parsed.data.phone;
+  }
+
+  if (data.phone !== undefined) {
+    // The phone is a login identifier, so changing it needs the same proof as changing email.
+    // 400 rather than 401: a 401 makes the client treat the session itself as expired.
+    const currentPassword = parsed.data.currentPassword ?? "";
+    if (!currentPassword || !(await argon2.verify(dbUser.passwordHash, currentPassword))) {
+      response.status(400).json({
+        success: false,
+        message: "Current password is incorrect",
+        errors: [{ field: "currentPassword", message: "Current password is incorrect" }],
+      });
+      return;
+    }
+    if (data.phone === null && !dbUser.email) {
+      response.status(400).json({
+        success: false,
+        message:
+          "Add an email address before removing your phone number -- you need one to sign in.",
+        errors: [{ field: "phone", message: "You need an email or a phone number to sign in" }],
+      });
+      return;
+    }
+  }
+
+  if (Object.keys(data).length > 0) {
+    try {
+      await prisma.user.update({ where: { id: actor.id }, data });
+    } catch (error) {
+      const field = uniqueViolationField(error);
+      if (field !== null) {
+        const message = `${uniqueFieldLabel(field)} is already in use`;
+        response.status(409).json({
+          success: false,
+          message,
+          errors: field.toLowerCase().includes("phone") ? [{ field: "phone", message }] : undefined,
+        });
+        return;
+      }
+      throw error;
+    }
+    await invalidateStaffAuth(actor.id);
+    await recordAudit({
+      request,
+      actor,
+      action: "USER_PROFILE_UPDATED_SELF_SERVICE",
+      entityType: "USER",
+      entityId: actor.id,
+      description: `${dbUser.fullName} updated their own profile`,
+      beforeData: Object.fromEntries(
+        Object.keys(data).map((key) => [key, dbUser[key as keyof typeof data]]),
+      ),
+      afterData: data,
+    });
+  }
+
+  const updated = await prisma.user.findUniqueOrThrow({
+    where: { id: actor.id },
+    select: { ...publicUserSelect, phone: true },
+  });
+  response.json({ success: true, user: updated });
 });
 
 // Self-service password change for an already set-up account. Same rules as /complete-setup

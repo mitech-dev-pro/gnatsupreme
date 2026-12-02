@@ -39,6 +39,11 @@ type AuthContextType = {
     email: string;
     confirmEmail: string;
   }) => Promise<AuthUser>;
+  updateProfile: (data: {
+    fullName?: string;
+    phone?: string | null;
+    currentPassword?: string;
+  }) => Promise<AuthUser & { phone: string | null }>;
   logout: () => Promise<void>;
 };
 
@@ -169,6 +174,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const updateProfile = useCallback(
+    async (data: { fullName?: string; phone?: string | null; currentPassword?: string }) => {
+      // The response also carries phone, which the session user doesn't track.
+      const res = await api.patch("/auth/profile", data);
+      setUser(res.data.user);
+      return res.data.user as AuthUser & { phone: string | null };
+    },
+    [],
+  );
+
   const logout = useCallback(async () => {
     if (refreshTimer.current) clearTimeout(refreshTimer.current);
     try {
@@ -190,6 +205,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         resetPassword,
         completeSetup,
         setEmail,
+        updateProfile,
         logout,
       }}
     >

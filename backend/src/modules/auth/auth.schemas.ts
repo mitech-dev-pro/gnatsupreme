@@ -47,3 +47,16 @@ export const setEmailSchema = z
     message: "Email addresses do not match",
     path: ["confirmEmail"],
   });
+
+// Self-service edits from the Profile page. Role and access scope are deliberately absent --
+// those grant permissions and stay with national admins via /api/users.
+export const updateOwnProfileSchema = z
+  .object({
+    fullName: z.string().trim().min(2, "Enter your full name").max(120).optional(),
+    phone: phoneFieldSchema,
+    // Only checked when the phone (a login identifier) changes.
+    currentPassword: z.string().max(128).optional(),
+  })
+  .refine((value) => value.fullName !== undefined || value.phone !== undefined, {
+    message: "Provide at least one field to update",
+  });

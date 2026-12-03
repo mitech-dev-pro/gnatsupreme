@@ -393,14 +393,16 @@ export default function ClaimNew() {
         { headers: { "Idempotency-Key": submissionKey.current } },
       );
       draft.markSubmitted();
-      if (response.data.data.deliveryState !== "ACCEPTED") {
-        navigate(`/claims/${response.data.data.id}`, { replace: true });
-        return;
-      }
+      const result = response.data.data;
       navigate("/claims", {
         replace: true,
         state: {
-          success: `Claim ${response.data.data.externalClaimId} was submitted successfully.`,
+          success:
+            result.deliveryState === "ACCEPTED"
+              ? `Claim ${result.externalClaimId} was submitted successfully.`
+              : result.deliveryState === "NOT_SENT"
+                ? "Claim saved. Claims Portal is not configured yet -- it will be sent once available."
+                : "Claim saved, but delivery to Claims Portal did not complete. Check its status from the list.",
         },
       });
     } catch (caught: unknown) {

@@ -1,0 +1,107 @@
+
+Layer 1 — our internal API request (POST /api/claims/submissions)
+
+Shared envelope (same for all 4 types), with claimDetails swapped per type:
+
+{
+  "memberId": 123,
+  "draftId": 7,              // optional
+  "draftRevision": 1,        // optional
+  "claimType": "HOSPITALIZATION",
+  "claimantType": "MEMBER",
+  "claimantIdType": "GHANA_CARD",
+  "claimantIdNumber": "GHA-123456789-0",
+  "claimantContact": {
+    "fullName": "Test Claimant",
+    "primaryPhone": "0200000000",   // optional
+    "additionalPhone": "0244000000", // optional
+    "email": "test@example.com",     // optional
+    "gpsAddress": "GA-123-4567",      // optional
+    "residentialAddress": "12 Main St", // optional
+    "nationality": "Ghanaian"
+  },
+  "claimDetails": { /* see per-type below */ },
+  "paymentMethod": "CHEQUE",
+  "paymentDetails": { "payeeName": "Test Claimant" },
+  "documentIds": [101, 102],
+  "notes": "optional free text"
+}
+
+claimDetails per claimType:
+
+// DEATH or TOTAL_PERMANENT_DISABILITY
+{
+  "subjectName": "Test Member",
+  "relationship": "Self",
+  "dateOfEvent": "2026-06-01",
+  "cause": "Cardiac arrest"
+}
+
+// CRITICAL_ILLNESS
+{
+  "diagnosisDate": "2026-05-10",
+  "diagnosingHospital": "KATH",
+  "diagnosingPhysician": "Dr. Mensah",
+  "illness": "Heart Valve Replacement",
+  "illnessOther": "optional, only when illness is \"Others\""
+}
+
+// HOSPITALIZATION (what you POST — "nights" is NOT in this request)
+{
+  "hospitalName": "Test Hospital",
+  "admissionDate": "2026-06-01",
+  "dischargeDate": "2026-06-12",
+  "reason": "Malaria"
+}
+
+Layer 2 — what actually goes out to Mankrado (the mankrado outbound submission payload log)
+
+This is a multipart/form-data body, logged as a flat string-keyed object (files shown as "[file: name, bytes]" placeholders, never raw bytes). Field names and values differ from Layer 1 in real ways — not a 1:1 relabel:
+
+// Fields present for every claim type (built from ClaimSubmissionInput, not the raw request body)
+{
+  "claimType": "hospital",           // short code: death | tpd | ci | hospital
+  "staffId": "1234568",              // member.controllerId, NOT claimantIdNumber
+  "claimantIdType": "GHANA_CARD",
+  "ghanaCardNumber": "GHA-123456789-0", // = claimantIdNumber
+  "claimant": "Test Member",         // = claimantName (member or spouse name, resolved server-side)
+  "mobileNumber": "0200000000",      // = claimantContact.primaryPhone
+  "paymentMethod": "CHEQUE",
+  "submissionReference": "staff:1:04dce214-2bdd-4863-850a-6171531d4239", // idempotencyKey
+  "memberName": "Test Member",       // the POLICY member's name, even for a SPOUSE claim
+  "claimantType": "MEMBER",
+  "notes": "optional free text",
+  "contactName": "Test Claimant",    // claimantContact.fullName, RENAMED from fullName
+  "additionalPhone": "0244000000",   // claimantContact.* spread as-is (minus primaryPhone/fullName)
+  "email": "test@example.com",
+  "gpsAddress": "GA-123-4567",
+  "residentialAddress": "12 Main St",
+  "nationality": "Ghanaian",
+  "payeeName": "Test Member"         // paymentDetails.* spread as-is
+}
+
+Per-type additions (merged into the same flat object, claimDetails fields spread as-is except admissionDate → adminDate):
+
+// DEATH / TOTAL_PERMANENT_DISABILITY adds:
+{ "subjectName": "...", "relationship": "...", "dateOfEvent": "2026-06-01", "cause": "..." }
+
+// CRITICAL_ILLNESS adds:
+{ "diagnosisDate": "2026-05-10", "diagnosingHospital": "...", "diagnosingPhysician": "...", "illness": "...", "illnessOther": "..." }
+
+// HOSPITALIZATION adds (note the rename + the server-computed "nights" that IS sent here,
+// even though it's never in the Layer-1 request body):
+{ "hospitalName": "...", "adminDate": "2026-06-01", "dischargeDate": "2026-06-12", "reason": "...", "nights": "10" }
+
+File fields (one form.append(fieldName, blob, filename) per uploaded document), by claim type:
+
+┌────────────────────────────┬──────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│         claimType          │                                      slot key → Mankrado field                                       │
+├────────────────────────────┼──────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ DEATH                      │ medicalCertOrDoctorReport → death_med, deathCertOrMortuary → death_cert, policeReport → death_police │
+├────────────────────────────┼──────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ TOTAL_PERMANENT_DISABILITY │ doctorReport → tpd_doc, policeReport → tpd_police                                                    │
+├────────────────────────────┼──────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ CRITICAL_ILLNESS           │ medicalReport → ci_med, labResults → ci_lab                                                          │
+├────────────────────────────┼──────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ HOSPITALIZATION            │ dischargeSummaryOrBill → hospital_med                                                                │
+└────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────────────────┘

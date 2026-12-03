@@ -850,7 +850,7 @@ export default function Login() {
                       : "Continue"}
                 </button>
               </form>
-              <div className="mt-5 border-t border-surface-disabled pt-4 text-[11px] leading-relaxed text-text-muted">
+              {/* <div className="mt-5 border-t border-surface-disabled pt-4 text-[11px] leading-relaxed text-text-muted">
                 Can't sign in?
                 {(settings.organizationPhone || settings.organizationEmail) && (
                   <p className="mt-2">
@@ -883,7 +883,7 @@ export default function Login() {
                     <p className="mt-1 max-h-24 overflow-y-auto pr-2">{settings.privacyNotice}</p>
                   </details>
                 )}
-              </div>
+              </div> */}
             </>
           ) : memberStep === "setup" ? (
             <>

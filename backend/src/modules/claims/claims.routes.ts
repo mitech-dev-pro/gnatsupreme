@@ -264,12 +264,6 @@ claimsRouter.post("/submissions", async (request, response) => {
     response.status(409).json({ success: false, message: BENEFIT_NOT_CONFIGURED_MESSAGE });
     return;
   }
-  if (!claimsProvider.isConfigured()) {
-    response
-      .status(503)
-      .json({ success: false, message: "Claims Portal submissions are not configured." });
-    return;
-  }
   try {
     await loadClaimDocuments(parsed.data.claimType, uniqueDocumentIds, member.id);
   } catch (error) {
@@ -330,14 +324,21 @@ claimsRouter.post("/submissions", async (request, response) => {
       .json({ success: false, message: "This submission key belongs to another claim." });
     return;
   }
-  const delivered = await deliverClaim(claim.id);
+  // Claims Portal being unconfigured (e.g. MANKRADO_ENABLED=false) must never block saving the
+  // claim itself -- it just means there's nothing to send to yet. The claim is kept with its
+  // default deliveryState: "NOT_SENT", exactly the state /submissions/:id/send already knows how
+  // to pick up and retry once the provider is configured, same as a claim that was accepted here
+  // but failed delivery after the fact.
+  const delivered = claimsProvider.isConfigured() ? await deliverClaim(claim.id) : claim;
   await recordAudit({
     request,
     actor: user,
     action: "CLAIM_DELIVERY_RECORDED",
     entityType: "EXTERNAL_CLAIM_SUBMISSION",
     entityId: claim.id,
-    description: "Recorded Claims Portal claim delivery outcome",
+    description: claimsProvider.isConfigured()
+      ? "Recorded Claims Portal claim delivery outcome"
+      : "Saved claim locally; Claims Portal is not configured, delivery is pending",
     afterData: { deliveryState: delivered.deliveryState },
     regionId: member.district?.regionId,
     districtId: member.districtId,

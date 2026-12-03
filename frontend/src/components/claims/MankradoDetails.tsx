@@ -85,7 +85,7 @@ export default function MankradoDetails({
         ["Name on Claims Portal", details.name || "Not provided"],
         ["Claim date", date],
         [
-          "Amount payable — reported by Claims Portal",
+          "Amount payable",
           details.amountPayable == null
             ? "Not provided by Claims Portal"
             : formatCurrency(details.amountPayable),

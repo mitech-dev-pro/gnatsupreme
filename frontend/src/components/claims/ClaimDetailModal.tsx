@@ -233,7 +233,7 @@ export default function ClaimDetailModal({
   return (
     <ModalPortal>
       <div
-        className="fixed inset-0 z-1000 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-8"
+        className="fixed inset-0 z-1000 flex items-start justify-center  bg-black/40 p-4 sm:p-8"
         role="dialog"
         ref={dialogRef}
         aria-modal="true"

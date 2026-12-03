@@ -48,7 +48,7 @@ export default function ClaimDraftControls({
             <Button
               variant="secondary"
               disabled={!draft.canSave || busy}
-              loading={draft.saving}
+              loading={draft.saving && !busy}
               loadingLabel="Saving draft…"
               onClick={() => void save()}
             >

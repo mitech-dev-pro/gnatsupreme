@@ -7,12 +7,16 @@
  * BenefitPlanVersions are left untouched.
  *
  * Deletion order (dictated by onDelete: Restrict constraints in the schema):
- *   1. ExternalClaimSubmission  — Restrict on memberId
- *   2. MemberTransfer           — Restrict on memberId
- *   3. ImportJob                — Restrict on fileId (cascades Report20Row,
+ *   1. ClaimDraft               — Restrict on submittedClaimId; a draft otherwise
+ *                                  survives until its own Member is deleted (last),
+ *                                  which blocks deleting the ExternalClaimSubmission
+ *                                  it was submitted as
+ *   2. ExternalClaimSubmission  — Restrict on memberId
+ *   3. MemberTransfer           — Restrict on memberId
+ *   4. ImportJob                — Restrict on fileId (cascades Report20Row,
  *                                  MemberBulkImportRow automatically)
- *   4. StoredFile               — the actual uploads (+ files on disk)
- *   5. Member                   — Spouse, Beneficiary, MemberWorkflowEvent,
+ *   5. StoredFile               — the actual uploads (+ files on disk)
+ *   6. Member                   — Spouse, Beneficiary, MemberWorkflowEvent,
  *                                  MemberChangeRequest, MemberSession,
  *                                  MemberPasswordResetToken, Notification
  *                                  cascade automatically (onDelete: Cascade)
@@ -66,17 +70,20 @@ async function deleteFilesFromDisk(storagePaths: string[]) {
 }
 
 async function main() {
-  const [memberCount, fileCount, claimCount, transferCount, importJobCount] = await Promise.all([
-    prisma.member.count(),
-    prisma.storedFile.count(),
-    prisma.externalClaimSubmission.count(),
-    prisma.memberTransfer.count(),
-    prisma.importJob.count(),
-  ]);
+  const [memberCount, fileCount, draftCount, claimCount, transferCount, importJobCount] =
+    await Promise.all([
+      prisma.member.count(),
+      prisma.storedFile.count(),
+      prisma.claimDraft.count(),
+      prisma.externalClaimSubmission.count(),
+      prisma.memberTransfer.count(),
+      prisma.importJob.count(),
+    ]);
 
   console.log("About to permanently delete:");
   console.log(`  ${memberCount} member(s)`);
   console.log(`  ${fileCount} stored file(s) (uploads)`);
+  console.log(`  ${draftCount} claim draft(s)`);
   console.log(`  ${claimCount} external claim submission(s)`);
   console.log(`  ${transferCount} member transfer(s)`);
   console.log(
@@ -106,6 +113,7 @@ async function main() {
 
   await prisma.$transaction(
     [
+      prisma.claimDraft.deleteMany({}),
       prisma.externalClaimSubmission.deleteMany({}),
       prisma.memberTransfer.deleteMany({}),
       prisma.importJob.deleteMany({}), // cascades Report20Row, MemberBulkImportRow

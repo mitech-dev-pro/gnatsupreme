@@ -38,8 +38,8 @@ export function BenefitHistoryItem({
             Effective {formatDate(plan.effectiveFrom)}
           </span>
           <span className="mt-0.5 block truncate text-xs text-text-muted">
-            {plan.collectionMethod} · Published by {plan.createdBy?.fullName ?? "System"} on{" "}
-            {formatDate(plan.createdAt)}
+            {/* {plan.collectionMethod} · Published by {plan.createdBy?.fullName ?? "System"} on{" "}
+            {formatDate(plan.createdAt)} */}
           </span>
         </span>
         {/* <span className="shrink-0 text-right">

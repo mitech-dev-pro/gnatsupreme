@@ -215,8 +215,9 @@ export function BenefitsTab({ canEdit }: { canEdit: boolean }) {
         {nextPlan && (
           <div className="mb-4">
             <Alert tone="info">
-              A new plan is scheduled for {formatDate(nextPlan.effectiveFrom)} at{" "}
-              {formatMoney(nextPlan.monthlyPremium)} per month.
+              A new plan is scheduled for {formatDate(nextPlan.effectiveFrom)}
+              {/* at{" "}
+              {formatMoney(nextPlan.monthlyPremium)} per month. */}
             </Alert>
           </div>
         )}

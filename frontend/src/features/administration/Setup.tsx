@@ -8,6 +8,8 @@ export default function Setup() {
   const { user } = useAuth();
   const canEdit = user ? EDIT_ROLES.includes(user.role) : false;
   const canView = user ? VIEW_ROLES.includes(user.role) : false;
+  // Benefit Plan carries premium/payout figures; only Super Admins and National Admins see it at all.
+  const canSeeBenefits = canEdit;
   const [tab, setTab] = useState<"geography" | "benefits">("geography");
 
   if (!canView) {
@@ -35,18 +37,24 @@ export default function Setup() {
         >
           Regions &amp; Districts
         </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "benefits"}
-          onClick={() => setTab("benefits")}
-          className={tabButton(tab === "benefits")}
-        >
-          Benefit Plan
-        </button>
+        {canSeeBenefits && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "benefits"}
+            onClick={() => setTab("benefits")}
+            className={tabButton(tab === "benefits")}
+          >
+            Benefit Plan
+          </button>
+        )}
       </div>
 
-      {tab === "geography" ? <GeographyTab canEdit={canEdit} /> : <BenefitsTab canEdit={canEdit} />}
+      {tab === "benefits" && canSeeBenefits ? (
+        <BenefitsTab canEdit={canEdit} />
+      ) : (
+        <GeographyTab canEdit={canEdit} />
+      )}
     </div>
   );
 }

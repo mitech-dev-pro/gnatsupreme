@@ -179,12 +179,12 @@ export function BenefitsTab({ canEdit }: { canEdit: boolean }) {
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold text-text-strong">Current Benefit Plan</h2>
-            {current && (
+            {/* {current && (
               <div className="mt-1 text-xs text-text-muted">
                 Effective {formatDate(current.effectiveFrom)} ·{" "}
                 {formatMoney(current.monthlyPremium)}/month via {current.collectionMethod}
               </div>
-            )}
+            )} */}
           </div>
           {canEdit && (
             <div className="flex flex-wrap gap-2">

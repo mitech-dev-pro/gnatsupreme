@@ -8,7 +8,7 @@ export default function Setup() {
   const { user } = useAuth();
   const canEdit = user ? EDIT_ROLES.includes(user.role) : false;
   const canView = user ? VIEW_ROLES.includes(user.role) : false;
-  // Benefit Plan carries premium/payout figures; only Super Admins and National Admins see it at all.
+  // Benefit Plan carries payout figures; only Super Admins and National Admins see it at all.
   const canSeeBenefits = canEdit;
   const [tab, setTab] = useState<"geography" | "benefits">("geography");
 

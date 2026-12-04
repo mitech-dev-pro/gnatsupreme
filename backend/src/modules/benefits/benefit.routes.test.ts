@@ -35,7 +35,6 @@ function stubCache(t: Parameters<typeof stub>[0]) {
 
 const payload = {
   effectiveFrom: "2026-06-01",
-  monthlyPremium: "10",
   collectionMethod: "Payroll deduction",
   note: null,
   benefits: {

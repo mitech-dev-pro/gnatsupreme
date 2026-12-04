@@ -23,7 +23,6 @@ export type Benefit = {
 export type BenefitPlan = {
   id: number;
   effectiveFrom: string;
-  monthlyPremium: string;
   collectionMethod: string;
   note: string | null;
   benefits: Benefit[];

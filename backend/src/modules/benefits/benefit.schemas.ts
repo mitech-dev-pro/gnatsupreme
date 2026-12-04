@@ -30,10 +30,6 @@ export const createBenefitPlanSchema = z
         }
         return date;
       }),
-    monthlyPremium: moneySchema.refine(
-      (value) => Number(value) > 0,
-      "Monthly premium must be greater than zero",
-    ),
     collectionMethod: z.string().trim().min(2).max(200),
     note: z.string().trim().max(500).nullable().optional(),
     benefits: z.object({

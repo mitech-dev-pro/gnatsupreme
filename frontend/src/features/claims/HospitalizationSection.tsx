@@ -4,24 +4,28 @@ import { toISODate } from "@/lib/utils";
 import { HOSPITALIZATION_MINIMUM_NIGHTS } from "@/lib/claimDocuments";
 import { ReadOnlyField, SectionTitle } from "./ClaimFormLayout";
 type Props = {
+  subjectName: string;
   hospitalName: string;
   admissionDate: string;
   dischargeDate: string;
   reason: string;
   nights: number | null;
   nightsEligible: boolean;
+  setSubjectName: (value: string) => void;
   setHospitalName: (value: string) => void;
   setAdmissionDate: (value: string) => void;
   setDischargeDate: (value: string) => void;
   setReason: (value: string) => void;
 };
 export function HospitalizationSection({
+  subjectName,
   hospitalName,
   admissionDate,
   dischargeDate,
   reason,
   nights,
   nightsEligible,
+  setSubjectName,
   setHospitalName,
   setAdmissionDate,
   setDischargeDate,
@@ -30,6 +34,14 @@ export function HospitalizationSection({
   return (
     <div className="mt-7">
       <SectionTitle>Hospitalization details</SectionTitle>
+      <div className="mb-4">
+        <InputField
+          label="Name of affected member"
+          required
+          value={subjectName}
+          onChange={(event) => setSubjectName(event.target.value)}
+        />
+      </div>
       <InputField
         label="Name of hospital"
         required

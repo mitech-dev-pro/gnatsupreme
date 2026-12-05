@@ -2,6 +2,7 @@ import { ClaimReviewControls, type ClaimDecision } from "@/features/claims/Claim
 import MankradoDetails from "@/components/claims/MankradoDetails";
 import MankradoHistory from "@/components/claims/MankradoHistory";
 import ClaimDeliveryControls from "@/components/claims/ClaimDeliveryControls";
+import ClaimEditForm from "@/components/claims/ClaimEditForm";
 import ClaimStageSummary from "@/components/claims/ClaimStageSummary";
 import type { MankradoAssessment } from "./assessment.types";
 import { Alert, TableSkeleton } from "@/components/ui/Feedback";
@@ -198,6 +199,7 @@ export default function ClaimDetail() {
           />
 
           <ClaimStageSummary claim={claim} />
+          <ClaimEditForm key={`edit:${claim.id}`} claim={claim} onSaved={() => load()} />
           <ClaimDeliveryControls
             key={`delivery:${claim.id}`}
             claim={claim}

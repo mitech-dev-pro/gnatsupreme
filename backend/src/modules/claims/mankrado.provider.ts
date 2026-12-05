@@ -25,6 +25,35 @@ function dump(label: string, data: unknown) {
   );
 }
 
+// Claims Portal has shown at least two distinct rejection-body shapes on a real error status:
+// a flat array of messages ({"status":400,"errors":["Affected person is required", ...]}) and a
+// nested validation envelope ({"errors":{"errors":{"field":"message"},"done":false}}, also seen
+// on an HTTP 200 -- see parseSubmission). Neither is guaranteed, so this is best-effort: when the
+// body doesn't match either shape, the caller falls back to its own generic message instead of
+// showing nothing or a raw dump only visible in the server console.
+function describeRejection(responseBody: string): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(responseBody);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const { errors } = parsed as { errors?: unknown };
+  if (Array.isArray(errors) && errors.every((item) => typeof item === "string"))
+    return errors.join("; ");
+  if (errors && typeof errors === "object") {
+    const inner = (errors as { errors?: unknown }).errors;
+    if (inner && typeof inner === "object") {
+      const messages = Object.values(inner as Record<string, unknown>).filter(
+        (value): value is string => typeof value === "string",
+      );
+      if (messages.length) return messages.join("; ");
+    }
+  }
+  return null;
+}
+
 type Configuration = {
   enabled: boolean;
   baseUrl?: string;
@@ -79,12 +108,15 @@ export class MankradoClaimsProvider implements ClaimsProvider {
           status: response.status,
           body: responseBody,
         });
+        const rejection = uncertain ? null : describeRejection(responseBody);
         throw new ClaimsDeliveryError(
           uncertain ? "UNKNOWN" : "FAILED",
           `HTTP_${response.status}`,
           uncertain
             ? "Claims Portal delivery is unconfirmed. Check claim history before submitting again."
-            : `Claims Portal rejected the request (HTTP ${response.status}). Check credentials and claim fields.`,
+            : rejection
+              ? `Claims Portal rejected this claim: ${rejection}`
+              : `Claims Portal rejected the request (HTTP ${response.status}). Check credentials and claim fields.`,
         );
       }
       const responseText = await response.text();

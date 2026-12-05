@@ -1,0 +1,281 @@
+{
+  "info": {
+    "_postman_id": "d7733bb9-e76c-4221-9967-e1172f544fb2",
+    "name": "Mankrado GNAT",
+    "description": "Hits the Claims Portal (Mankrado) API directly -- the same endpoints backend/src/modules/claims/mankrado.provider.ts calls. Updated 2026-12-04 after a live rejection showed Claims Portal requires affectedLive and mobileNumber on every submission (previously missing from this collection's requests, and from our own code's claimDetails/claimantContact).\n\nFields mirror backend/src/modules/claims/mankrado.contract.ts exactly:\n- claimType uses the short codes (death/tpd/ci/hospital), not our internal enum\n- admissionDate is sent as-is (no longer renamed); subjectName is sent as affectedLive (CLAIM_DETAIL_FIELD_OVERRIDES)\n- mobileNumber is claimantContact.primaryPhone, contactName is claimantContact.fullName\n- Get claim details uses claimdetails/:id (no \"claims/\" segment) -- the earlier version of this collection had that wrong, which is what caused a 404 that looked fine in isolation but didn't match what our backend actually calls.\n\nSet variables before running: baseUrl (sandbox host, no trailing /gnatsupreme -- that's in each request's path), apiKey, staffId.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "37521535"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "https://mankradotest.milifeghana.com", "type": "string" },
+    { "key": "apiKey", "value": "", "type": "string" },
+    { "key": "staffId", "value": "516640", "type": "string" },
+    { "key": "ghanaCardNumber", "value": "GHA-123456789-9", "type": "string" },
+    { "key": "claimantName", "value": "Carl Mensah", "type": "string" },
+    { "key": "mobileNumber", "value": "0244000000", "type": "string" },
+    { "key": "affectedLive", "value": "Carl Mensah", "type": "string", "description": "The covered person's name -- Claims Portal's required field for who the claim is about (our internal name: subjectName)." }
+  ],
+  "item": [
+    {
+      "name": "Get claim history",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "x-api-key", "value": "{{apiKey}}" }],
+        "url": {
+          "raw": "{{baseUrl}}/gnatsupreme/claims/history/{{staffId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["gnatsupreme", "claims", "history", "{{staffId}}"]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Get claim details",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "x-api-key", "value": "{{apiKey}}" }],
+        "url": {
+          "raw": "{{baseUrl}}/gnatsupreme/claimdetails/CI-1109-317166",
+          "host": ["{{baseUrl}}"],
+          "path": ["gnatsupreme", "claimdetails", "CI-1109-317166"]
+        },
+        "description": "No \"claims/\" segment -- this is the path our own code actually calls (mankrado.provider.ts's details()). Replace the sample ID with a real claimId/externalClaimId."
+      },
+      "response": []
+    },
+    {
+      "name": "Submit DEATH Claim",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "x-api-key", "value": "{{apiKey}}" }],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            { "key": "claimType", "value": "death", "type": "text" },
+            { "key": "staffId", "value": "{{staffId}}", "type": "text" },
+            { "key": "claimantIdType", "value": "GHANA_CARD", "type": "text" },
+            { "key": "ghanaCardNumber", "value": "{{ghanaCardNumber}}", "type": "text" },
+            { "key": "claimant", "value": "{{claimantName}}", "type": "text" },
+            { "key": "mobileNumber", "value": "{{mobileNumber}}", "type": "text" },
+            { "key": "paymentMethod", "value": "CHEQUE", "type": "text" },
+            { "key": "submissionReference", "value": "test-death-{{$guid}}", "type": "text" },
+            { "key": "memberName", "value": "{{claimantName}}", "type": "text" },
+            { "key": "claimantType", "value": "MEMBER", "type": "text" },
+            { "key": "contactName", "value": "{{claimantName}}", "type": "text" },
+            { "key": "nationality", "value": "Ghanaian", "type": "text" },
+            { "key": "affectedLive", "value": "{{affectedLive}}", "type": "text" },
+            {
+              "key": "subjectName",
+              "value": "{{affectedLive}}",
+              "type": "text",
+              "description": "Confirmed 2026-12-05: DEATH/TPD require this key alongside affectedLive, same value"
+            },
+            {
+              "key": "relationship",
+              "value": "MEMBER",
+              "type": "text",
+              "description": "Confirmed 2026-12-05: must be MEMBER or SPOUSE here, not a free-text description"
+            },
+            {
+              "key": "relationshipDetail",
+              "value": "Self",
+              "type": "text",
+              "description": "Our own free-text description (e.g. Spouse, Mother) -- not validated by Claims Portal"
+            },
+            { "key": "dateOfEvent", "value": "2026-10-01", "type": "text" },
+            { "key": "cause", "value": "Test cause", "type": "text" },
+            { "key": "payeeName", "value": "{{claimantName}}", "type": "text" },
+            {
+              "key": "death_med",
+              "type": "file",
+              "src": [],
+              "description": "medicalCertOrDoctorReport -- ANY_ONE_REQUIRED with death_cert"
+            },
+            {
+              "key": "death_cert",
+              "type": "file",
+              "src": [],
+              "disabled": true,
+              "description": "deathCertOrMortuary -- ANY_ONE_REQUIRED with death_med"
+            },
+            {
+              "key": "death_police",
+              "type": "file",
+              "src": [],
+              "disabled": true,
+              "description": "policeReport -- OPTIONAL"
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{baseUrl}}/gnatsupreme/claim/submit",
+          "host": ["{{baseUrl}}"],
+          "path": ["gnatsupreme", "claim", "submit"]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Submit TPD Claim",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "x-api-key", "value": "{{apiKey}}" }],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            { "key": "claimType", "value": "tpd", "type": "text" },
+            { "key": "staffId", "value": "{{staffId}}", "type": "text" },
+            { "key": "claimantIdType", "value": "GHANA_CARD", "type": "text" },
+            { "key": "ghanaCardNumber", "value": "{{ghanaCardNumber}}", "type": "text" },
+            { "key": "claimant", "value": "{{claimantName}}", "type": "text" },
+            { "key": "mobileNumber", "value": "{{mobileNumber}}", "type": "text" },
+            { "key": "paymentMethod", "value": "CHEQUE", "type": "text" },
+            { "key": "submissionReference", "value": "test-tpd-{{$guid}}", "type": "text" },
+            { "key": "memberName", "value": "{{claimantName}}", "type": "text" },
+            { "key": "claimantType", "value": "MEMBER", "type": "text" },
+            { "key": "contactName", "value": "{{claimantName}}", "type": "text" },
+            { "key": "nationality", "value": "Ghanaian", "type": "text" },
+            { "key": "affectedLive", "value": "{{affectedLive}}", "type": "text" },
+            {
+              "key": "subjectName",
+              "value": "{{affectedLive}}",
+              "type": "text",
+              "description": "Confirmed 2026-12-05: DEATH/TPD require this key alongside affectedLive, same value"
+            },
+            {
+              "key": "relationship",
+              "value": "MEMBER",
+              "type": "text",
+              "description": "Confirmed 2026-12-05: must be MEMBER or SPOUSE here, not a free-text description"
+            },
+            {
+              "key": "relationshipDetail",
+              "value": "Self",
+              "type": "text",
+              "description": "Our own free-text description (e.g. Spouse, Mother) -- not validated by Claims Portal"
+            },
+            { "key": "dateOfEvent", "value": "2026-10-01", "type": "text" },
+            { "key": "cause", "value": "Test cause", "type": "text" },
+            { "key": "payeeName", "value": "{{claimantName}}", "type": "text" },
+            {
+              "key": "tpd_doc",
+              "type": "file",
+              "src": [],
+              "description": "doctorReport -- REQUIRED"
+            },
+            {
+              "key": "tpd_police",
+              "type": "file",
+              "src": [],
+              "disabled": true,
+              "description": "policeReport -- OPTIONAL"
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{baseUrl}}/gnatsupreme/claim/submit",
+          "host": ["{{baseUrl}}"],
+          "path": ["gnatsupreme", "claim", "submit"]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Submit Critical Illness Claim",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "x-api-key", "value": "{{apiKey}}" }],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            { "key": "claimType", "value": "ci", "type": "text" },
+            { "key": "staffId", "value": "{{staffId}}", "type": "text" },
+            { "key": "claimantIdType", "value": "GHANA_CARD", "type": "text" },
+            { "key": "ghanaCardNumber", "value": "{{ghanaCardNumber}}", "type": "text" },
+            { "key": "claimant", "value": "{{claimantName}}", "type": "text" },
+            { "key": "mobileNumber", "value": "{{mobileNumber}}", "type": "text" },
+            { "key": "paymentMethod", "value": "CHEQUE", "type": "text" },
+            { "key": "submissionReference", "value": "test-ci-{{$guid}}", "type": "text" },
+            { "key": "memberName", "value": "{{claimantName}}", "type": "text" },
+            { "key": "claimantType", "value": "MEMBER", "type": "text" },
+            { "key": "contactName", "value": "{{claimantName}}", "type": "text" },
+            { "key": "nationality", "value": "Ghanaian", "type": "text" },
+            { "key": "affectedLive", "value": "{{affectedLive}}", "type": "text" },
+            { "key": "diagnosisDate", "value": "2026-10-01", "type": "text" },
+            { "key": "diagnosingHospital", "value": "Test Hospital", "type": "text" },
+            { "key": "diagnosingPhysician", "value": "Dr. Test", "type": "text" },
+            { "key": "illness", "value": "Cancer", "type": "text" },
+            {
+              "key": "illnessOther",
+              "value": "",
+              "type": "text",
+              "description": "Can be empty -- only meaningful when illness is \"Others\""
+            },
+            { "key": "payeeName", "value": "{{claimantName}}", "type": "text" },
+            {
+              "key": "ci_med",
+              "type": "file",
+              "src": [],
+              "description": "medicalReport -- REQUIRED"
+            },
+            {
+              "key": "ci_lab",
+              "type": "file",
+              "src": [],
+              "disabled": true,
+              "description": "labResults -- OPTIONAL"
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{baseUrl}}/gnatsupreme/claim/submit",
+          "host": ["{{baseUrl}}"],
+          "path": ["gnatsupreme", "claim", "submit"]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Submit Hospitalization Claim",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "x-api-key", "value": "{{apiKey}}" }],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            { "key": "claimType", "value": "hospital", "type": "text" },
+            { "key": "staffId", "value": "{{staffId}}", "type": "text" },
+            { "key": "claimantIdType", "value": "GHANA_CARD", "type": "text" },
+            { "key": "ghanaCardNumber", "value": "{{ghanaCardNumber}}", "type": "text" },
+            { "key": "claimant", "value": "{{claimantName}}", "type": "text" },
+            { "key": "mobileNumber", "value": "{{mobileNumber}}", "type": "text" },
+            { "key": "paymentMethod", "value": "CHEQUE", "type": "text" },
+            { "key": "submissionReference", "value": "test-hospital-{{$guid}}", "type": "text" },
+            { "key": "memberName", "value": "{{claimantName}}", "type": "text" },
+            { "key": "claimantType", "value": "MEMBER", "type": "text" },
+            { "key": "contactName", "value": "{{claimantName}}", "type": "text" },
+            { "key": "nationality", "value": "Ghanaian", "type": "text" },
+            { "key": "affectedLive", "value": "{{affectedLive}}", "type": "text" },
+            { "key": "hospitalName", "value": "Test Hospital", "type": "text" },
+            { "key": "admissionDate", "value": "2026-08-06", "type": "text" },
+            { "key": "dischargeDate", "value": "2026-08-15", "type": "text" },
+            { "key": "reason", "value": "Test hospitalization", "type": "text" },
+            { "key": "payeeName", "value": "{{claimantName}}", "type": "text" },
+            {
+              "key": "hospital_med",
+              "type": "file",
+              "src": ["/C:/Users/carl.tachie-mensah/Downloads/CITATION_-_V_R_ADDAI-YEBOAH.pdf"],
+              "description": "dischargeSummaryOrBill -- REQUIRED"
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{baseUrl}}/gnatsupreme/claim/submit",
+          "host": ["{{baseUrl}}"],
+          "path": ["gnatsupreme", "claim", "submit"]
+        }
+      },
+      "response": []
+    }
+  ]
+}

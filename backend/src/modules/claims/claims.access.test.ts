@@ -256,6 +256,10 @@ test("unconfirmed retry is blocked when history shows an active claim for the sa
   assert.equal(res.code, 409);
   assert.equal(send.mock.callCount(), 0);
   assert.equal(audit.mock.callCount(), 1);
+  assert.deepEqual((res.body as { possibleDuplicate: unknown }).possibleDuplicate, {
+    claimNumber: "MC-OTHER",
+    name: "KWAME  mensah",
+  });
 });
 
 test("unconfirmed retry proceeds when the only name match in history was rejected", async (t) => {
@@ -296,6 +300,284 @@ test("unconfirmed retry proceeds when the only name match in history was rejecte
   );
   assert.equal(res.code, 200);
   assert.equal(send.mock.callCount(), 0);
+});
+
+test("confirmNoDuplicate without a note is rejected before touching history", async (t) => {
+  const history = t.mock.method(claimsProvider, "history", async () => {
+    throw new Error("must not check history");
+  });
+  const res = response();
+  await routeHandler(claimsRouter, "/submissions/:id/send")(
+    { params: { id: "1" }, body: { historyChecked: true, confirmNoDuplicate: true } },
+    res,
+  );
+  assert.equal(res.code, 400);
+  assert.equal(history.mock.callCount(), 0);
+});
+
+test("a confirmed-not-a-duplicate override proceeds past a likely match and is audited alongside the delivery", async (t) => {
+  stub(t, prisma.externalClaimSubmission, "findFirst", async () => ({
+    id: 1,
+    deliveryState: "UNKNOWN",
+    claimantName: "Kwame Mensah",
+    member: { controllerId: "123456" },
+  }));
+  t.mock.method(claimsProvider, "isConfigured", () => true);
+  t.mock.method(claimsProvider, "history", async () => [
+    {
+      id: "other",
+      claimNumber: "MC-OTHER",
+      staffId: "123456",
+      name: "KWAME  mensah",
+      status: "Pending",
+    },
+  ]);
+  stub(t, prisma.externalClaimSubmission, "updateMany", async () => ({ count: 0 }));
+  stub(t, prisma.externalClaimSubmission, "findUniqueOrThrow", async () => ({
+    id: 1,
+    deliveryState: "SENDING",
+  }));
+  const audit = stub(t, prisma.auditLog, "create", async (args: Prisma.AuditLogCreateArgs) => {
+    assert.ok(
+      ["CLAIM_RETRY_DUPLICATE_OVERRIDDEN", "CLAIM_DELIVERY_RECORDED"].includes(
+        args.data.action as string,
+      ),
+    );
+    return {};
+  });
+  const send = t.mock.method(claimsProvider, "createSubmission", async () => {
+    throw new Error("must not send twice");
+  });
+  const res = response();
+  await routeHandler(claimsRouter, "/submissions/:id/send")(
+    {
+      params: { id: "1" },
+      body: {
+        historyChecked: true,
+        confirmNoDuplicate: true,
+        note: "Confirmed with the insurer: this is a different claim",
+      },
+    },
+    res,
+  );
+  assert.equal(res.code, 200);
+  assert.equal(send.mock.callCount(), 0);
+  assert.equal(audit.mock.callCount(), 2);
+});
+
+test("possible-matches lists Claims Portal history annotated with already-linked and likely-match flags", async (t) => {
+  stub(t, prisma.externalClaimSubmission, "findFirst", async () => ({
+    id: 1,
+    memberId: 7,
+    claimantName: "Kwame Mensah",
+    member: { controllerId: "123456" },
+  }));
+  t.mock.method(claimsProvider, "history", async () => [
+    { id: "MC-1", claimNumber: "MC-1", staffId: "123456", name: "Kwame Mensah", status: "Pending" },
+    {
+      id: "MC-2",
+      claimNumber: "MC-2",
+      staffId: "123456",
+      name: "Someone Else",
+      status: "Completed",
+    },
+  ]);
+  stub(
+    t,
+    prisma.externalClaimSubmission,
+    "findMany",
+    async (args: Prisma.ExternalClaimSubmissionFindManyArgs) => {
+      assert.equal(args.where?.memberId, 7);
+      return [{ externalClaimId: "MC-2" }];
+    },
+  );
+  const res = response();
+  await routeHandler(claimsRouter, "/submissions/:id/possible-matches")(
+    { params: { id: "1" } },
+    res,
+  );
+  assert.equal(res.code, 200);
+  const data = (
+    res.body as { data: { id: string; alreadyLinked: boolean; likelyMatch: boolean }[] }
+  ).data;
+  assert.equal(data.find((item) => item.id === "MC-1")?.alreadyLinked, false);
+  assert.equal(data.find((item) => item.id === "MC-1")?.likelyMatch, true);
+  assert.equal(data.find((item) => item.id === "MC-2")?.alreadyLinked, true);
+  assert.equal(data.find((item) => item.id === "MC-2")?.likelyMatch, false);
+});
+
+test("linking a claim to an external ID records it and refuses a claim number already used elsewhere", async (t) => {
+  stub(
+    t,
+    prisma.externalClaimSubmission,
+    "findFirst",
+    async (
+      args: Prisma.ExternalClaimSubmissionFindFirstArgs & {
+        where: Prisma.ExternalClaimSubmissionWhereInput;
+      },
+    ) => {
+      if (args.where.externalClaimId === "MC-1") return { id: 2 };
+      assert.equal(args.where.deliveryState, "UNKNOWN");
+      assert.equal(args.where.externalClaimId, null);
+      return {
+        id: 1,
+        memberId: 7,
+        member: { fullName: "Kwame Mensah", districtId: 9, district: null },
+      };
+    },
+  );
+  const res = response();
+  await routeHandler(claimsRouter, "/submissions/:id/link")(
+    { params: { id: "1" }, body: { externalClaimId: "MC-1" } },
+    res,
+  );
+  assert.equal(res.code, 409);
+  assert.match((res.body as { message: string }).message, /already linked to claim #2/);
+});
+
+test("linking an unmatched external ID succeeds and is audited", async (t) => {
+  stub(
+    t,
+    prisma.externalClaimSubmission,
+    "findFirst",
+    async (
+      args: Prisma.ExternalClaimSubmissionFindFirstArgs & {
+        where: Prisma.ExternalClaimSubmissionWhereInput;
+      },
+    ) => {
+      if (args.where.externalClaimId === "MC-9") return null;
+      return {
+        id: 1,
+        memberId: 7,
+        member: { fullName: "Kwame Mensah", districtId: 9, district: null },
+      };
+    },
+  );
+  stub(
+    t,
+    prisma.externalClaimSubmission,
+    "update",
+    async (args: Prisma.ExternalClaimSubmissionUpdateArgs) => {
+      assert.equal(args.data.deliveryState, "ACCEPTED");
+      assert.equal(args.data.externalClaimId, "MC-9");
+      return { id: 1, deliveryState: "ACCEPTED", externalClaimId: "MC-9" };
+    },
+  );
+  const audit = stub(t, prisma.auditLog, "create", async () => ({}));
+  const res = response();
+  await routeHandler(claimsRouter, "/submissions/:id/link")(
+    { params: { id: "1" }, body: { externalClaimId: "MC-9" } },
+    res,
+  );
+  assert.equal(res.code, 200);
+  assert.equal(audit.mock.callCount(), 1);
+});
+
+function existingHospitalizationClaim() {
+  return {
+    id: 1,
+    claimType: "HOSPITALIZATION",
+    memberId: 7,
+    claimantIdNumber: "GHA-000000000-0",
+    claimantContact: { fullName: "Old Name", nationality: "Ghanaian" },
+    claimDetails: {
+      subjectName: "Old Subject",
+      hospitalName: "Old Hospital",
+      admissionDate: "2026-08-01T00:00:00.000Z",
+      dischargeDate: "2026-08-12T00:00:00.000Z",
+      reason: "Old reason",
+    },
+    paymentDetails: {},
+    notes: null,
+    member: { fullName: "Test Member", districtId: 9, district: null },
+  };
+}
+const editBody = {
+  claimType: "HOSPITALIZATION",
+  claimantIdNumber: "GHA-123456789-0",
+  claimantContact: {
+    fullName: "Kwame Mensah",
+    primaryPhone: "0244000000",
+    nationality: "Ghanaian",
+  },
+  claimDetails: {
+    subjectName: "Kwame Mensah",
+    hospitalName: "Test Hospital",
+    admissionDate: "2026-08-01",
+    dischargeDate: "2026-08-12",
+    reason: "Test hospitalization",
+  },
+  paymentDetails: {},
+};
+
+test("editing a claim stuck in an unconfirmed state corrects the stored data and audits it", async (t) => {
+  stub(t, prisma.externalClaimSubmission, "findFirst", async () => existingHospitalizationClaim());
+  const update = stub(
+    t,
+    prisma.externalClaimSubmission,
+    "update",
+    async (args: Prisma.ExternalClaimSubmissionUpdateArgs) => {
+      assert.equal(args.data.claimantIdNumber, "GHA-123456789-0");
+      assert.deepEqual(args.data.claimantContact, editBody.claimantContact);
+      assert.equal((args.data.claimDetails as { subjectName: string }).subjectName, "Kwame Mensah");
+      return { id: 1 };
+    },
+  );
+  const audit = stub(t, prisma.auditLog, "create", async (args: Prisma.AuditLogCreateArgs) => {
+    assert.equal(args.data.action, "CLAIM_DETAILS_EDITED");
+    return {};
+  });
+  const res = response();
+  await routeHandler(
+    claimsRouter,
+    "/submissions/:id",
+    "patch",
+  )({ params: { id: "1" }, body: editBody }, res);
+  assert.equal(res.code, 200);
+  assert.equal(update.mock.callCount(), 1);
+  assert.equal(audit.mock.callCount(), 1);
+});
+
+test("editing a claim that is no longer in a correctable state is refused", async (t) => {
+  stub(t, prisma.externalClaimSubmission, "findFirst", async () => null);
+  const res = response();
+  await routeHandler(
+    claimsRouter,
+    "/submissions/:id",
+    "patch",
+  )({ params: { id: "1" }, body: editBody }, res);
+  assert.equal(res.code, 409);
+});
+
+test("editing cannot change the claim type", async (t) => {
+  stub(t, prisma.externalClaimSubmission, "findFirst", async () => existingHospitalizationClaim());
+  const res = response();
+  await routeHandler(
+    claimsRouter,
+    "/submissions/:id",
+    "patch",
+  )({ params: { id: "1" }, body: { ...editBody, claimType: "DEATH" } }, res);
+  assert.equal(res.code, 400);
+});
+
+test("editing a hospitalization claim below the minimum-night eligibility is rejected", async (t) => {
+  stub(t, prisma.externalClaimSubmission, "findFirst", async () => existingHospitalizationClaim());
+  const res = response();
+  await routeHandler(
+    claimsRouter,
+    "/submissions/:id",
+    "patch",
+  )(
+    {
+      params: { id: "1" },
+      body: {
+        ...editBody,
+        claimDetails: { ...editBody.claimDetails, dischargeDate: "2026-08-03" },
+      },
+    },
+    res,
+  );
+  assert.equal(res.code, 400);
 });
 
 test("saved-claim recovery is scoped and only reaches a claim in a deliverable state", async (t) => {

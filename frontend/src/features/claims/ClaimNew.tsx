@@ -156,9 +156,7 @@ export default function ClaimNew() {
       if (signal.aborted) return;
       setMember(response.data.data);
       setStaffId(saved.member.controllerId);
-      restoredSubject.current =
-        saved.payload.claimType === "DEATH" ||
-        saved.payload.claimType === "TOTAL_PERMANENT_DISABILITY";
+      restoredSubject.current = true;
       const data = saved.payload;
       setClaimType(data.claimType);
       setClaimantType(data.claimantType);
@@ -203,11 +201,12 @@ export default function ClaimNew() {
       restoredSubject.current = false;
       return;
     }
-    if (claimType !== "DEATH" && claimType !== "TOTAL_PERMANENT_DISABILITY") return;
+    if (!claimType) return;
     setSubjectName(
       claimantType === "SPOUSE" ? (member?.spouse?.fullName ?? "") : (member?.fullName ?? ""),
     );
-    setRelationship(claimantType === "SPOUSE" ? "Spouse" : "Self");
+    if (claimType === "DEATH" || claimType === "TOTAL_PERMANENT_DISABILITY")
+      setRelationship(claimantType === "SPOUSE" ? "Spouse" : "Self");
   }, [claimType, claimantType, member]);
 
   const claimLabel = CLAIM_TYPES.find((item) => item.value === claimType)?.label ?? "Claim";
@@ -348,13 +347,14 @@ export default function ClaimNew() {
       return { subjectName, relationship, dateOfEvent, cause };
     if (claimType === "CRITICAL_ILLNESS")
       return {
+        subjectName,
         diagnosisDate,
         diagnosingHospital,
         diagnosingPhysician,
         illness,
         illnessOther: illness === "Others" ? illnessOther : undefined,
       };
-    return { hospitalName, admissionDate, dischargeDate, reason };
+    return { subjectName, hospitalName, admissionDate, dischargeDate, reason };
   };
 
   const submit = async (event: FormEvent) => {
@@ -426,7 +426,8 @@ export default function ClaimNew() {
     Boolean(claimType) &&
     nightsEligible &&
     documentsComplete &&
-    hasGhanaCardIdDigits(claimantIdNumber);
+    hasGhanaCardIdDigits(claimantIdNumber) &&
+    contact.primaryPhone.trim().length >= 7;
 
   if (draft.loading || draft.loadError)
     return (
@@ -685,6 +686,8 @@ export default function ClaimNew() {
 
                     {claimType === "CRITICAL_ILLNESS" && (
                       <CriticalIllnessSection
+                        subjectName={subjectName}
+                        setSubjectName={setSubjectName}
                         diagnosisDate={diagnosisDate}
                         diagnosingHospital={diagnosingHospital}
                         diagnosingPhysician={diagnosingPhysician}
@@ -701,6 +704,8 @@ export default function ClaimNew() {
 
                     {claimType === "HOSPITALIZATION" && (
                       <HospitalizationSection
+                        subjectName={subjectName}
+                        setSubjectName={setSubjectName}
                         hospitalName={hospitalName}
                         admissionDate={admissionDate}
                         dischargeDate={dischargeDate}
@@ -713,6 +718,20 @@ export default function ClaimNew() {
                         setReason={setReason}
                       />
                     )}
+
+                    <div className="mt-7">
+                      <SectionTitle>Contact details</SectionTitle>
+                      <InputField
+                        label="Mobile number"
+                        required
+                        hint="Required by Claims Portal to submit this claim."
+                        value={contact.primaryPhone}
+                        onChange={(event) =>
+                          setContact((current) => ({ ...current, primaryPhone: event.target.value }))
+                        }
+                        placeholder="024XXXXXXX"
+                      />
+                    </div>
 
                     <div className="mt-7">
                       <SectionTitle>Mode of identification</SectionTitle>

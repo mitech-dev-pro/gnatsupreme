@@ -16,7 +16,10 @@ import {
   lookupSchema,
   estimateSchema,
   submissionSchema,
+  editSubmissionSchema,
   reviewSchema,
+  sendSchema,
+  linkExternalClaimSchema,
 } from "./claims.http-schemas.js";
 
 import { prisma } from "../../lib/prisma.js";
@@ -348,6 +351,122 @@ claimsRouter.post("/submissions", async (request, response) => {
     .json({ success: true, data: delivered });
 });
 
+claimsRouter.patch("/submissions/:id", async (request, response) => {
+  const params = idSchema.safeParse(request.params);
+  if (!params.success) {
+    response.status(400).json({ success: false, message: "Invalid claim ID" });
+    return;
+  }
+  const user = response.locals.user as AuthenticatedUser;
+  const existing = await prisma.externalClaimSubmission.findFirst({
+    where: {
+      id: params.data.id,
+      provider: "Claims System",
+      status: "PENDING",
+      deliveryState: { in: ["NOT_SENT", "FAILED", "UNKNOWN"] },
+      member: { is: memberScope(user) },
+      OR: [{ source: "STAFF" }, { source: "MEMBER_PORTAL", reviewedAt: { not: null } }],
+    },
+    select: {
+      id: true,
+      claimType: true,
+      memberId: true,
+      claimantIdNumber: true,
+      claimantContact: true,
+      claimDetails: true,
+      paymentDetails: true,
+      notes: true,
+      member: {
+        select: { fullName: true, districtId: true, district: { select: { regionId: true } } },
+      },
+    },
+  });
+  if (!existing) {
+    response.status(409).json({
+      success: false,
+      message: "This claim cannot be edited right now. Refresh its status.",
+    });
+    return;
+  }
+  const parsed = editSubmissionSchema.safeParse(request.body);
+  if (!parsed.success) {
+    response.status(400).json({
+      success: false,
+      message: "Review the claim details",
+      errors: parsed.error.issues.map((issue) => ({
+        field: issue.path.join("."),
+        message: issue.message,
+      })),
+    });
+    return;
+  }
+  if (parsed.data.claimType !== existing.claimType) {
+    response.status(400).json({ success: false, message: "Claim type cannot be changed." });
+    return;
+  }
+  if (parsed.data.claimType === "HOSPITALIZATION") {
+    const nights = nightsBetween(
+      parsed.data.claimDetails.admissionDate,
+      parsed.data.claimDetails.dischargeDate,
+    );
+    if (nights < HOSPITALIZATION_MINIMUM_NIGHTS) {
+      response.status(400).json({
+        success: false,
+        message:
+          "This admission does not meet the minimum 10-night eligibility requirement for the hospitalization benefit.",
+      });
+      return;
+    }
+  }
+  const claimDetails =
+    parsed.data.claimType === "HOSPITALIZATION"
+      ? {
+          ...parsed.data.claimDetails,
+          nights: nightsBetween(
+            parsed.data.claimDetails.admissionDate,
+            parsed.data.claimDetails.dischargeDate,
+          ),
+        }
+      : parsed.data.claimDetails;
+  const updated = await prisma.externalClaimSubmission.update({
+    where: { id: existing.id },
+    data: {
+      claimantIdNumber: parsed.data.claimantIdNumber,
+      claimantContact: parsed.data.claimantContact,
+      incidentDate: dateOfEventFromClaimDetails(parsed.data.claimType, claimDetails),
+      claimDetails,
+      paymentDetails: parsed.data.paymentDetails,
+      notes: parsed.data.notes || null,
+    },
+    select: submissionSelect,
+  });
+  await recordAudit({
+    request,
+    actor: user,
+    action: "CLAIM_DETAILS_EDITED",
+    entityType: "EXTERNAL_CLAIM_SUBMISSION",
+    entityId: existing.id,
+    description: `Edited claim details for ${existing.member.fullName} before retrying delivery`,
+    beforeData: {
+      claimantIdNumber: existing.claimantIdNumber,
+      claimantContact: existing.claimantContact,
+      claimDetails: existing.claimDetails,
+      paymentDetails: existing.paymentDetails,
+      notes: existing.notes,
+    },
+    afterData: {
+      claimantIdNumber: parsed.data.claimantIdNumber,
+      claimantContact: parsed.data.claimantContact,
+      claimDetails,
+      paymentDetails: parsed.data.paymentDetails,
+      notes: parsed.data.notes || null,
+    },
+    regionId: existing.member.district?.regionId,
+    districtId: existing.member.districtId,
+  });
+  response.json({ success: true, data: updated });
+});
+
 claimsRouter.patch("/submissions/:id/review", async (request, response) => {
   const params = idSchema.safeParse(request.params);
   const body = reviewSchema.safeParse(request.body);
@@ -457,10 +576,142 @@ claimsRouter.patch("/submissions/:id/review", async (request, response) => {
   response.json({ success: true, data: updated });
 });
 
-claimsRouter.post("/submissions/:id/send", async (request, response) => {
+claimsRouter.get("/submissions/:id/possible-matches", async (request, response) => {
   const params = idSchema.safeParse(request.params);
   if (!params.success) {
     response.status(400).json({ success: false, message: "Invalid claim ID" });
+    return;
+  }
+  const user = response.locals.user as AuthenticatedUser;
+  const claim = await prisma.externalClaimSubmission.findFirst({
+    where: {
+      id: params.data.id,
+      provider: "Claims System",
+      member: { is: memberScope(user) },
+    },
+    select: {
+      id: true,
+      memberId: true,
+      claimantName: true,
+      member: { select: { controllerId: true } },
+    },
+  });
+  if (!claim) {
+    response.status(404).json({ success: false, message: "Claim not found" });
+    return;
+  }
+  let history: Awaited<ReturnType<typeof claimsProvider.history>>;
+  try {
+    history = await claimsProvider.history(claim.member.controllerId);
+  } catch {
+    response.status(503).json({
+      success: false,
+      message: "Claims Portal history is unavailable.",
+    });
+    return;
+  }
+  // A Claims Portal number already attached to one of this member's own claims is spoken for --
+  // offering it here would let staff double-link the same external claim to two local rows.
+  const linked = await prisma.externalClaimSubmission.findMany({
+    where: {
+      memberId: claim.memberId,
+      externalClaimId: { in: history.map((item) => item.id) },
+    },
+    select: { externalClaimId: true },
+  });
+  const linkedClaimNumbers = new Set(linked.map((item) => item.externalClaimId));
+  response.json({
+    success: true,
+    data: history.map((item) => ({
+      ...item,
+      alreadyLinked: linkedClaimNumbers.has(item.id),
+      likelyMatch: claim.claimantName
+        ? namesLikelyMatch(item.name ?? "", claim.claimantName)
+        : false,
+    })),
+  });
+});
+
+claimsRouter.post("/submissions/:id/link", async (request, response) => {
+  const params = idSchema.safeParse(request.params);
+  const body = linkExternalClaimSchema.safeParse(request.body);
+  if (!params.success || !body.success) {
+    response.status(400).json({ success: false, message: "Invalid request" });
+    return;
+  }
+  const user = response.locals.user as AuthenticatedUser;
+  const claim = await prisma.externalClaimSubmission.findFirst({
+    where: {
+      id: params.data.id,
+      provider: "Claims System",
+      deliveryState: "UNKNOWN",
+      externalClaimId: null,
+      member: { is: memberScope(user) },
+    },
+    select: {
+      id: true,
+      memberId: true,
+      member: {
+        select: { fullName: true, districtId: true, district: { select: { regionId: true } } },
+      },
+    },
+  });
+  if (!claim) {
+    response.status(409).json({
+      success: false,
+      message:
+        "This claim cannot be linked -- it may already be linked, resolved, or not awaiting confirmation.",
+    });
+    return;
+  }
+  // Only one local claim may ever point at a given Claims Portal claim -- otherwise two of our
+  // rows could both claim the same external acceptance.
+  const alreadyUsed = await prisma.externalClaimSubmission.findFirst({
+    where: { externalClaimId: body.data.externalClaimId },
+    select: { id: true },
+  });
+  if (alreadyUsed) {
+    response.status(409).json({
+      success: false,
+      message: `Claims Portal claim ${body.data.externalClaimId} is already linked to claim #${alreadyUsed.id}.`,
+    });
+    return;
+  }
+  const updated = await prisma.externalClaimSubmission.update({
+    where: { id: claim.id },
+    data: {
+      deliveryState: "ACCEPTED",
+      status: "SUBMITTED",
+      externalClaimId: body.data.externalClaimId,
+      errorCode: null,
+      errorMessage: null,
+    },
+    select: submissionSelect,
+  });
+  await recordAudit({
+    request,
+    actor: user,
+    action: "CLAIM_DELIVERY_RECORDED",
+    entityType: "EXTERNAL_CLAIM_SUBMISSION",
+    entityId: claim.id,
+    description: `Linked an unconfirmed-outcome claim to Claims Portal's ${body.data.externalClaimId} for ${claim.member.fullName}`,
+    afterData: { deliveryState: "ACCEPTED", externalClaimId: body.data.externalClaimId },
+    regionId: claim.member.district?.regionId,
+    districtId: claim.member.districtId,
+  });
+  response.json({ success: true, data: updated });
+});
+
+claimsRouter.post("/submissions/:id/send", async (request, response) => {
+  const params = idSchema.safeParse(request.params);
+  const body = sendSchema.safeParse(request.body ?? {});
+  if (!params.success || !body.success) {
+    response.status(400).json({
+      success: false,
+      message: !body.success
+        ? (body.error.issues[0]?.message ?? "Invalid request")
+        : "Invalid claim ID",
+    });
     return;
   }
   const user = response.locals.user as AuthenticatedUser;
@@ -500,7 +751,7 @@ claimsRouter.post("/submissions/:id/send", async (request, response) => {
   const wasRetry = claim.deliveryState !== "NOT_SENT";
   const historyChecked = claim.deliveryState === "UNKNOWN";
   if (historyChecked) {
-    if (request.body?.historyChecked !== true) {
+    if (!body.data.historyChecked) {
       response.status(409).json({
         success: false,
         message:
@@ -545,25 +796,49 @@ claimsRouter.post("/submissions/:id/send", async (request, response) => {
         )
       : undefined;
     if (possibleDuplicate) {
-      await recordAudit({
-        request,
-        actor: user,
-        action: "CLAIM_RETRY_BLOCKED",
-        entityType: "EXTERNAL_CLAIM_SUBMISSION",
-        entityId: claim.id,
-        description:
-          "Unconfirmed delivery retry blocked -- history already shows a likely-matching active claim",
-        afterData: {
-          historyChecked: true,
-          historyCheckOutcome: "POSSIBLE_DUPLICATE",
-          matchedClaimNumber: possibleDuplicate.claimNumber,
-        },
-      });
-      response.status(409).json({
-        success: false,
-        message: `Claims Portal history already shows an active claim for ${possibleDuplicate.name} (claim ${possibleDuplicate.claimNumber}). Confirm with the insurer whether this is the same claim before retrying.`,
-      });
-      return;
+      if (body.data.confirmNoDuplicate && body.data.note) {
+        await recordAudit({
+          request,
+          actor: user,
+          action: "CLAIM_RETRY_DUPLICATE_OVERRIDDEN",
+          entityType: "EXTERNAL_CLAIM_SUBMISSION",
+          entityId: claim.id,
+          description: `Retried delivery despite a likely-matching active Claims Portal claim (${possibleDuplicate.claimNumber}) -- staff confirmed this is not a duplicate: "${body.data.note}"`,
+          afterData: {
+            historyChecked: true,
+            historyCheckOutcome: "CONFIRMED_NOT_A_DUPLICATE",
+            matchedClaimNumber: possibleDuplicate.claimNumber,
+            note: body.data.note,
+          },
+        });
+        // Falls through to the normal delivery attempt below -- this is the one case where a
+        // likely-matching active claim doesn't block the retry, because a human has explicitly
+        // confirmed (with a kept reason) that it isn't the same claim.
+      } else {
+        await recordAudit({
+          request,
+          actor: user,
+          action: "CLAIM_RETRY_BLOCKED",
+          entityType: "EXTERNAL_CLAIM_SUBMISSION",
+          entityId: claim.id,
+          description:
+            "Unconfirmed delivery retry blocked -- history already shows a likely-matching active claim",
+          afterData: {
+            historyChecked: true,
+            historyCheckOutcome: "POSSIBLE_DUPLICATE",
+            matchedClaimNumber: possibleDuplicate.claimNumber,
+          },
+        });
+        response.status(409).json({
+          success: false,
+          message: `Claims Portal history already shows an active claim for ${possibleDuplicate.name} (claim ${possibleDuplicate.claimNumber}). Confirm with the insurer whether this is the same claim before retrying.`,
+          possibleDuplicate: {
+            claimNumber: possibleDuplicate.claimNumber,
+            name: possibleDuplicate.name ?? null,
+          },
+        });
+        return;
+      }
     }
   }
   const delivered = await deliverClaim(claim.id, undefined, {

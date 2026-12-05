@@ -3,12 +3,14 @@ import DateField from "@/components/ui/DateField";
 import { toISODate } from "@/lib/utils";
 import { SectionTitle } from "./ClaimFormLayout";
 type Props = {
+  subjectName: string;
   diagnosisDate: string;
   diagnosingHospital: string;
   diagnosingPhysician: string;
   illness: string;
   illnessOther: string;
   illnesses: string[];
+  setSubjectName: (value: string) => void;
   setDiagnosisDate: (value: string) => void;
   setDiagnosingHospital: (value: string) => void;
   setDiagnosingPhysician: (value: string) => void;
@@ -16,12 +18,14 @@ type Props = {
   setIllnessOther: (value: string) => void;
 };
 export function CriticalIllnessSection({
+  subjectName,
   diagnosisDate,
   diagnosingHospital,
   diagnosingPhysician,
   illness,
   illnessOther,
   illnesses,
+  setSubjectName,
   setDiagnosisDate,
   setDiagnosingHospital,
   setDiagnosingPhysician,
@@ -31,6 +35,14 @@ export function CriticalIllnessSection({
   return (
     <div className="mt-7">
       <SectionTitle>Diagnosis details</SectionTitle>
+      <div className="mb-4">
+        <InputField
+          label="Name of affected member"
+          required
+          value={subjectName}
+          onChange={(event) => setSubjectName(event.target.value)}
+        />
+      </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <DateField
           label="Date of diagnosis"

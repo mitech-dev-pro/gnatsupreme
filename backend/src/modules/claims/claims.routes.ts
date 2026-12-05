@@ -20,6 +20,7 @@ import {
   reviewSchema,
   sendSchema,
   linkExternalClaimSchema,
+  bulkSendSchema,
 } from "./claims.http-schemas.js";
 
 import { prisma } from "../../lib/prisma.js";
@@ -700,6 +701,111 @@ claimsRouter.post("/submissions/:id/link", async (request, response) => {
     districtId: claim.member.districtId,
   });
   response.json({ success: true, data: updated });
+});
+
+claimsRouter.post("/submissions/bulk/send", async (request, response) => {
+  const body = bulkSendSchema.safeParse(request.body);
+  if (!body.success) {
+    response
+      .status(400)
+      .json({ success: false, message: "Select between 1 and 100 claims to retry" });
+    return;
+  }
+  const user = response.locals.user as AuthenticatedUser;
+  if (!claimsProvider.isConfigured()) {
+    response
+      .status(503)
+      .json({ success: false, message: "Claims Portal submissions are not configured." });
+    return;
+  }
+  const results: Array<{
+    id: number;
+    success: boolean;
+    deliveryState?: string;
+    message?: string;
+  }> = [];
+  for (const id of body.data.claimIds) {
+    try {
+      const claim = await prisma.externalClaimSubmission.findFirst({
+        where: {
+          id,
+          provider: "Claims System",
+          status: "PENDING",
+          // UNKNOWN is deliberately excluded -- an unconfirmed outcome needs the per-claim
+          // Claims Portal history check (/submissions/:id/possible-matches,
+          // /submissions/:id/send), not an unattended bulk retry that risks a real duplicate.
+          deliveryState: { in: ["NOT_SENT", "FAILED"] },
+          member: { is: memberScope(user) },
+          OR: [{ source: "STAFF" }, { source: "MEMBER_PORTAL", reviewedAt: { not: null } }],
+        },
+        select: {
+          id: true,
+          memberId: true,
+          source: true,
+          reviewedAt: true,
+          reviewNote: true,
+          deliveryState: true,
+        },
+      });
+      if (!claim) {
+        results.push({
+          id,
+          success: false,
+          message:
+            "Not found, outside your access scope, or not eligible (must be NOT_SENT or FAILED)",
+        });
+        continue;
+      }
+      const delivered = await deliverClaim(claim.id, undefined, {
+        expectedDeliveryState: claim.deliveryState,
+      });
+      if (
+        claim.source === "MEMBER_PORTAL" &&
+        claim.reviewedAt &&
+        delivered.deliveryState === "ACCEPTED"
+      ) {
+        await notifyClaimReview({
+          claimId: claim.id,
+          memberId: claim.memberId,
+          action: "APPROVE",
+          reviewedAt: claim.reviewedAt,
+          note: claim.reviewNote,
+          deliveryState: delivered.deliveryState,
+        });
+      }
+      await recordAudit({
+        request,
+        actor: user,
+        action: "CLAIM_DELIVERY_RECORDED",
+        entityType: "EXTERNAL_CLAIM_SUBMISSION",
+        entityId: claim.id,
+        description:
+          claim.deliveryState === "NOT_SENT"
+            ? "Recorded delivery of a previously unsent claim (bulk retry)"
+            : "Retried delivery of a claim after a previous failed attempt (bulk retry)",
+        afterData: { deliveryState: delivered.deliveryState, bulk: true },
+      });
+      results.push({ id, success: true, deliveryState: delivered.deliveryState });
+    } catch (error) {
+      results.push({
+        id,
+        success: false,
+        message: error instanceof Error ? error.message : "Delivery failed",
+      });
+    }
+  }
+  const succeeded = results.filter((item) => item.success).length;
+  const accepted = results.filter((item) => item.deliveryState === "ACCEPTED").length;
+  response.json({
+    success: true,
+    data: {
+      requested: results.length,
+      succeeded,
+      accepted,
+      failed: results.length - succeeded,
+      results,
+    },
+  });
 });
 
 claimsRouter.post("/submissions/:id/send", async (request, response) => {

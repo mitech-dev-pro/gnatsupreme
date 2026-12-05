@@ -70,3 +70,10 @@ export const sendSchema = z
 export const linkExternalClaimSchema = z.object({
   externalClaimId: z.string().trim().min(1).max(200),
 });
+export const bulkSendSchema = z.object({
+  claimIds: z
+    .array(z.number().int().positive())
+    .min(1)
+    .max(100)
+    .transform((ids) => [...new Set(ids)]),
+});

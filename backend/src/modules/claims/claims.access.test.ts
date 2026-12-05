@@ -2,10 +2,14 @@ import { stub, routeHandler } from "../../test/fixtures.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { randomUUID } from "node:crypto";
+import { writeFile, unlink } from "node:fs/promises";
+import path from "node:path";
 import { claimsRouter } from "./claims.routes.js";
 import { prisma } from "../../lib/prisma.js";
 import { claimsProvider } from "./mankrado.provider.js";
 import { authenticate } from "../../middleware/authenticate.js";
+import { memberUploadDirectory } from "../files/file.storage.js";
 
 const user = { id: 1, role: "DISTRICT_ADMIN", districtIds: [9], regionIds: [] };
 function response() {
@@ -471,6 +475,120 @@ test("linking an unmatched external ID succeeds and is audited", async (t) => {
   );
   assert.equal(res.code, 200);
   assert.equal(audit.mock.callCount(), 1);
+});
+
+test("bulk send only retries NOT_SENT/FAILED claims, excludes UNKNOWN and out-of-scope ids, and summarizes mixed outcomes", async (t) => {
+  t.mock.method(claimsProvider, "isConfigured", () => true);
+  const filename = `${randomUUID()}.pdf`;
+  const absolute = path.join(memberUploadDirectory, filename);
+  await writeFile(absolute, "%PDF-1.4 test");
+  t.after(() => unlink(absolute));
+  const baseRow = {
+    source: "STAFF",
+    reviewedAt: null,
+    reviewNote: null,
+    status: "PENDING",
+    provider: "Claims System",
+    claimType: "HOSPITALIZATION",
+    claimantType: "MEMBER",
+    claimantName: "Test Member",
+    claimantIdType: "GHANA_CARD",
+    claimantIdNumber: "TEST",
+    claimantContact: { primaryPhone: "0200000000" },
+    claimDetails: {
+      hospitalName: "Test",
+      admissionDate: "2026-01-01",
+      dischargeDate: "2026-01-12",
+    },
+    paymentMethod: "CHEQUE",
+    paymentDetails: {},
+    notes: null,
+    documentIds: [1] as number[],
+    member: { id: 7, controllerId: "123456", fullName: "Test Member" },
+    memberId: 7,
+  };
+  const rows = new Map<number, Record<string, unknown>>([
+    [1, { ...baseRow, id: 1, deliveryState: "NOT_SENT" }],
+    [2, { ...baseRow, id: 2, deliveryState: "FAILED", claimantName: "Fail Member" }],
+    [4, { ...baseRow, id: 4, deliveryState: "UNKNOWN" }],
+  ]);
+  stub(
+    t,
+    prisma.externalClaimSubmission,
+    "findFirst",
+    async (args: Prisma.ExternalClaimSubmissionFindFirstArgs & { where: { id: number } }) => {
+      const row = rows.get(args.where.id);
+      if (!row || !["NOT_SENT", "FAILED"].includes(row.deliveryState as string)) return null;
+      return row;
+    },
+  );
+  stub(
+    t,
+    prisma.externalClaimSubmission,
+    "updateMany",
+    async (args: Prisma.ExternalClaimSubmissionUpdateManyArgs & { where: { id: number } }) => {
+      const row = rows.get(args.where.id);
+      if (!row) return { count: 0 };
+      Object.assign(row, args.data);
+      return { count: 1 };
+    },
+  );
+  stub(
+    t,
+    prisma.externalClaimSubmission,
+    "findUniqueOrThrow",
+    async (args: { where: { id: number } }) => ({ ...rows.get(args.where.id) }),
+  );
+  stub(
+    t,
+    prisma.externalClaimSubmission,
+    "update",
+    async (args: Prisma.ExternalClaimSubmissionUpdateArgs & { where: { id: number } }) => {
+      const row = rows.get(args.where.id)!;
+      Object.assign(row, args.data);
+      return { ...row };
+    },
+  );
+  stub(t, prisma.storedFile, "findMany", async () => [
+    {
+      id: 1,
+      slotKey: "dischargeSummaryOrBill",
+      originalName: "discharge.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 13,
+      storagePath: `member-files/${filename}`,
+    },
+  ]);
+  const audit = stub(t, prisma.auditLog, "create", async () => ({}));
+  t.mock.method(claimsProvider, "createSubmission", async (input: { claimantName: string }) => {
+    if (input.claimantName === "Fail Member") throw new Error("boom");
+    return { externalClaimId: "MK-1", status: "SUBMITTED" as const };
+  });
+  const res = response();
+  await routeHandler(
+    claimsRouter,
+    "/submissions/bulk/send",
+    "post",
+  )({ body: { claimIds: [1, 2, 3, 4] } }, res);
+  assert.equal(res.code, 200);
+  const data = (
+    res.body as {
+      data: {
+        requested: number;
+        succeeded: number;
+        accepted: number;
+        results: { id: number; success: boolean; deliveryState?: string }[];
+      };
+    }
+  ).data;
+  assert.equal(data.requested, 4);
+  assert.equal(data.accepted, 1);
+  assert.equal(data.succeeded, 2);
+  assert.equal(data.results.find((item) => item.id === 1)?.deliveryState, "ACCEPTED");
+  assert.equal(data.results.find((item) => item.id === 2)?.deliveryState, "UNKNOWN");
+  assert.equal(data.results.find((item) => item.id === 3)?.success, false);
+  assert.equal(data.results.find((item) => item.id === 4)?.success, false);
+  assert.equal(audit.mock.callCount(), 2);
 });
 
 function existingHospitalizationClaim() {

@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { submissionSchema, reviewSchema, querySchema } from "./claims.http-schemas.js";
+import {
+  submissionSchema,
+  reviewSchema,
+  querySchema,
+  bulkSendSchema,
+} from "./claims.http-schemas.js";
 
 const death = {
   memberId: 123,
@@ -42,6 +47,17 @@ test("submissionSchema rejects a malformed contact phone but allows it to be omi
     paymentDetails: {},
   };
   assert.equal(submissionSchema.safeParse(sparse).success, true);
+});
+
+test("bulkSendSchema dedupes ids and caps the batch at 100", () => {
+  const deduped = bulkSendSchema.safeParse({ claimIds: [1, 2, 1, 3] });
+  assert.equal(deduped.success, true);
+  assert.deepEqual(deduped.data?.claimIds, [1, 2, 3]);
+  assert.equal(bulkSendSchema.safeParse({ claimIds: [] }).success, false);
+  assert.equal(
+    bulkSendSchema.safeParse({ claimIds: Array.from({ length: 101 }, (_, i) => i + 1) }).success,
+    false,
+  );
 });
 
 test("review notes and review query remain explicit", () => {

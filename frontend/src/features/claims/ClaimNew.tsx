@@ -727,7 +727,10 @@ export default function ClaimNew() {
                         hint="Required by Claims Portal to submit this claim."
                         value={contact.primaryPhone}
                         onChange={(event) =>
-                          setContact((current) => ({ ...current, primaryPhone: event.target.value }))
+                          setContact((current) => ({
+                            ...current,
+                            primaryPhone: event.target.value,
+                          }))
                         }
                         placeholder="024XXXXXXX"
                       />

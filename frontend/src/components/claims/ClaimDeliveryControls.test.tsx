@@ -84,7 +84,10 @@ it("surfaces a blocked duplicate and requires a note before the override can be 
     },
   });
   vi.mocked(api.post).mockImplementation((url: string, body?: unknown) => {
-    if (url === "/claims/submissions/1/send" && !(body as { confirmNoDuplicate?: boolean })?.confirmNoDuplicate) {
+    if (
+      url === "/claims/submissions/1/send" &&
+      !(body as { confirmNoDuplicate?: boolean })?.confirmNoDuplicate
+    ) {
       return Promise.reject({
         response: {
           status: 409,
@@ -106,7 +109,10 @@ it("surfaces a blocked duplicate and requires a note before the override can be 
   await screen.findByText(/Claims Portal history shows an active claim/);
   const override = screen.getByRole("button", { name: "None of these match -- confirm and retry" });
   expect(override).toBeDisabled();
-  await userEvent.type(screen.getByLabelText("Why isn't this the same claim?"), "Confirmed with insurer");
+  await userEvent.type(
+    screen.getByLabelText("Why isn't this the same claim?"),
+    "Confirmed with insurer",
+  );
   expect(override).toBeEnabled();
   await userEvent.click(override);
   await waitFor(() => expect(onSent).toHaveBeenCalledOnce());

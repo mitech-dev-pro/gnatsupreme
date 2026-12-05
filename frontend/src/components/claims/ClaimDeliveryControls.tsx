@@ -8,8 +8,7 @@ import type { ClaimStageInput } from "@/lib/claimStatus";
 
 function possibleDuplicateFrom(error: unknown) {
   const data = (error as { response?: { data?: unknown } })?.response?.data as
-    | { possibleDuplicate?: { claimNumber: string; name: string | null } }
-    | undefined;
+    { possibleDuplicate?: { claimNumber: string; name: string | null } } | undefined;
   return data?.possibleDuplicate ?? null;
 }
 
@@ -25,9 +24,7 @@ export default function ClaimDeliveryControls({
   const [matches, setMatches] = useState<PossibleMatch[] | null>(null);
   const [matchesBusy, setMatchesBusy] = useState(false);
   const [matchesError, setMatchesError] = useState("");
-  const [blocked, setBlocked] = useState<{ claimNumber: string; name: string | null } | null>(
-    null,
-  );
+  const [blocked, setBlocked] = useState<{ claimNumber: string; name: string | null } | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -118,9 +115,10 @@ export default function ClaimDeliveryControls({
           {blocked && (
             <div className="mt-3 space-y-2 rounded-lg border border-warning-border bg-warning-soft p-3">
               <p className="text-sm font-semibold text-text-strong">
-                Claims Portal history shows an active claim for {blocked.name ?? "a similarly named person"}{" "}
-                ({blocked.claimNumber}). If you've confirmed with the insurer that this is a
-                different claim, link it above if it's listed, or explain why below and confirm.
+                Claims Portal history shows an active claim for{" "}
+                {blocked.name ?? "a similarly named person"} ({blocked.claimNumber}). If you've
+                confirmed with the insurer that this is a different claim, link it above if it's
+                listed, or explain why below and confirm.
               </p>
               <label className="block text-xs font-bold text-text-strong" htmlFor="duplicate-note">
                 Why isn't this the same claim?

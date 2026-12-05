@@ -79,6 +79,7 @@ export function draftTasks(
   const required =
     payload.claimType === "HOSPITALIZATION"
       ? [
+          [details.subjectName, "Name of affected member"],
           [details.hospitalName, "Hospital name"],
           [details.admissionDate, "Admission date"],
           [details.dischargeDate, "Discharge date"],
@@ -86,6 +87,7 @@ export function draftTasks(
         ]
       : payload.claimType === "CRITICAL_ILLNESS"
         ? [
+            [details.subjectName, "Name of affected member"],
             [details.diagnosisDate, "Diagnosis date"],
             [details.diagnosingHospital, "Diagnosing hospital"],
             [details.illness, "Named illness"],

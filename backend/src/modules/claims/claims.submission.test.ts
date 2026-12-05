@@ -42,6 +42,7 @@ const payload = {
   claimantIdNumber: "TEST-ID",
   claimantContact: { fullName: "Test Member", primaryPhone: "0200000000", nationality: "Ghanaian" },
   claimDetails: {
+    subjectName: "Test Member",
     hospitalName: "Test Hospital",
     admissionDate: "2025-06-01",
     dischargeDate: "2025-06-12",
@@ -225,21 +226,26 @@ test("submission is rejected when the claim type has no configured benefit", asy
   assert.equal(f.creates(), 0);
   assert.equal(f.remote.mock.callCount(), 0);
 });
-test("a claim submits without a payee name or claimant phone", async (t) => {
+test("a claim submits without a payee name", async (t) => {
   const f = await fixture(t, "SUPER_ADMIN");
-  const req = {
-    ...f.request,
-    body: {
-      ...payload,
-      claimantContact: { fullName: "Test Member", nationality: "Ghanaian" },
-      paymentDetails: {},
-    },
-  };
+  const req = { ...f.request, body: { ...payload, paymentDetails: {} } };
   const res = response("SUPER_ADMIN");
   await postHandler(claimsRouter, "/submissions")(req, res);
   assert.equal(res.code, 201);
   assert.equal(responseData(res.body).deliveryState, "ACCEPTED");
   assert.equal(f.remote.mock.callCount(), 1);
+});
+test("a claim with no claimant phone is rejected before it ever reaches Claims Portal", async (t) => {
+  const f = await fixture(t, "SUPER_ADMIN");
+  const req = {
+    ...f.request,
+    body: { ...payload, claimantContact: { fullName: "Test Member", nationality: "Ghanaian" } },
+  };
+  const res = response("SUPER_ADMIN");
+  await postHandler(claimsRouter, "/submissions")(req, res);
+  assert.equal(res.code, 400);
+  assert.equal(f.creates(), 0);
+  assert.equal(f.remote.mock.callCount(), 0);
 });
 test("district administrator cannot submit for an inaccessible member", async (t) => {
   const f = await fixture(t, "DISTRICT_ADMIN", true);

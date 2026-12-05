@@ -27,6 +27,7 @@ const input: ClaimSubmissionInput = {
   claimantIdNumber: "TEST",
   claimantContact: { fullName: "Test Contact", primaryPhone: "0200000000" },
   claimDetails: {
+    subjectName: "Test Subject",
     admissionDate: "2026-08-01T00:00:00.000Z",
     dischargeDate: "2026-08-12",
     hospitalName: "Test Hospital",
@@ -64,7 +65,10 @@ test("multipart uses mapped fields, dates, actual file bytes, API key, and prese
     assert.equal(form.get("mobileNumber"), "0200000000");
     assert.equal(form.get("claimant"), "Test Member");
     assert.equal(form.get("payeeName"), "Test Member");
-    assert.equal(form.get("adminDate"), "2026-08-01");
+    assert.equal(form.get("admissionDate"), "2026-08-01");
+    assert.equal(form.has("adminDate"), false);
+    assert.equal(form.get("affectedLive"), "Test Subject");
+    assert.equal(form.has("subjectName"), false);
     assert.equal(form.get("claimType"), "hospital");
     assert.equal(form.get("ghanaCardNumber"), "TEST");
     assert.equal(await (form.get("hospital_med") as File).text(), "%PDF-1.4 test");
@@ -74,6 +78,47 @@ test("multipart uses mapped fields, dates, actual file bytes, API key, and prese
     return Response.json({ status: "200", claimId: "MK-1" }, { status: 200 });
   });
   assert.equal((await provider.createSubmission(input)).externalClaimId, "MK-1");
+});
+
+test("DEATH/TPD send relationship as MEMBER/SPOUSE and subjectName alongside affectedLive", () => {
+  const death: ClaimSubmissionInput = {
+    ...input,
+    claimType: "DEATH",
+    claimantType: "SPOUSE",
+    claimDetails: {
+      subjectName: "Test Subject",
+      relationship: "Mother",
+      dateOfEvent: "2026-08-01",
+      cause: "Test cause",
+    },
+    documents: [],
+  };
+  const form = submissionForm(death);
+  assert.equal(form.get("relationship"), "SPOUSE");
+  assert.equal(form.get("relationshipDetail"), "Mother");
+  assert.equal(form.get("affectedLive"), "Test Subject");
+  assert.equal(form.get("subjectName"), "Test Subject");
+});
+
+test("CRITICAL_ILLNESS always sends illnessOther, blank or not, since append() would otherwise drop an empty value", () => {
+  const ci: ClaimSubmissionInput = {
+    ...input,
+    claimType: "CRITICAL_ILLNESS",
+    claimDetails: {
+      subjectName: "Test Subject",
+      diagnosisDate: "2026-08-01",
+      diagnosingHospital: "Test Hospital",
+      diagnosingPhysician: "Dr. Test",
+      illness: "Cancer",
+    },
+    documents: [],
+  };
+  assert.equal(submissionForm(ci).get("illnessOther"), "");
+  const other = {
+    ...ci,
+    claimDetails: { ...ci.claimDetails, illness: "Others", illnessOther: "Rare condition" },
+  };
+  assert.equal(submissionForm(other).get("illnessOther"), "Rare condition");
 });
 
 test("all agreed file mappings are present and death_doc remains reserved", () => {
@@ -118,6 +163,27 @@ test("file types and exact 1 MB boundary", () => {
   assert.equal(hasRequiredDocuments("DEATH", new Set(["deathCertOrMortuary"])), true);
 });
 
+test("a Claims Portal validation rejection is a definite failure, not an unconfirmed one, and surfaces the real field errors", () => {
+  assert.throws(
+    () =>
+      parseSubmission({
+        errors: {
+          errors: {
+            affectedLive: "Affected live is required",
+            mobileNumber: "Mobile number is required",
+          },
+          done: false,
+        },
+      }),
+    (error: unknown) =>
+      error instanceof ClaimsDeliveryError &&
+      error.outcome === "FAILED" &&
+      error.code === "VALIDATION_REJECTED" &&
+      error.message.includes("Affected live is required") &&
+      error.message.includes("Mobile number is required"),
+  );
+});
+
 test("rejects missing/malformed status or claimId", () => {
   for (const body of [
     { status: "200" },
@@ -130,6 +196,37 @@ test("rejects missing/malformed status or claimId", () => {
       (error: unknown) => error instanceof ClaimsDeliveryError && error.outcome === "UNKNOWN",
     );
   }
+});
+
+test("a rejecting HTTP error status with a structured error list surfaces the real field messages", async () => {
+  const provider = new MankradoClaimsProvider(
+    config,
+    async () =>
+      new Response(
+        JSON.stringify({
+          status: 400,
+          errors: ["Affected person is required", "Relation must be either a MEMBER OR SPOUSE"],
+        }),
+        { status: 400 },
+      ),
+  );
+  await assert.rejects(
+    provider.createSubmission(input),
+    (error: unknown) =>
+      error instanceof ClaimsDeliveryError &&
+      error.outcome === "FAILED" &&
+      error.message.includes("Affected person is required") &&
+      error.message.includes("Relation must be either a MEMBER OR SPOUSE"),
+  );
+});
+
+test("accepts claimNumber as well as claimId in the success envelope", () => {
+  assert.equal(
+    parseSubmission({ status: "200", claimNumber: "TP-1205-317206" }).externalClaimId,
+    "TP-1205-317206",
+  );
+  assert.equal(parseSubmission({ status: 200, claimNumber: 42 }).externalClaimId, "42");
+  assert.equal(parseSubmission({ status: "200", claimId: "MK-1" }).externalClaimId, "MK-1");
 });
 
 test("HTTP failures, timeouts and malformed responses never imply acceptance", async () => {

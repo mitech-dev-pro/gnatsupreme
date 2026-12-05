@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import { claimantContactForSubmission } from "./claimForm.payload";
 
-it.each(["12", "0201234567", ""])(
-  "omits all saved phone values from cheque claims (%s)",
+it.each(["0201234567", ""])(
+  "includes primaryPhone but drops additionalPhone (%s)",
   (primaryPhone) => {
     const contact = {
       fullName: "Test Member",
@@ -15,11 +15,11 @@ it.each(["12", "0201234567", ""])(
     };
     expect(claimantContactForSubmission(contact)).toEqual({
       fullName: contact.fullName,
+      primaryPhone: contact.primaryPhone,
       nationality: contact.nationality,
       email: contact.email,
       gpsAddress: contact.gpsAddress,
       residentialAddress: contact.residentialAddress,
     });
-    expect(contact.primaryPhone).toBe(primaryPhone);
   },
 );

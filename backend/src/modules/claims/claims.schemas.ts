@@ -8,6 +8,11 @@ const deathTpdDetailsSchema = z.object({
 });
 
 const criticalIllnessDetailsSchema = z.object({
+  // The affected life -- the covered person the diagnosis concerns (claimed on the member's or
+  // spouse's policy, but not always the same name as the claimant filing it). Mirrors
+  // deathTpdDetailsSchema's subjectName; Claims Portal requires it as "affectedLive" (see
+  // mankrado.contract.ts's CLAIM_DETAIL_FIELD_OVERRIDES).
+  subjectName: z.string().trim().min(2).max(120),
   diagnosisDate: z.coerce.date().max(new Date(), "Date cannot be in the future"),
   diagnosingHospital: z.string().trim().min(2).max(160),
   diagnosingPhysician: z.string().trim().min(2).max(120),
@@ -27,6 +32,9 @@ function isUtcMidnight(value: Date) {
 
 const hospitalizationDetailsSchema = z
   .object({
+    // See criticalIllnessDetailsSchema's subjectName comment -- same "affected life" concept,
+    // same Claims Portal requirement.
+    subjectName: z.string().trim().min(2).max(120),
     hospitalName: z.string().trim().min(2).max(160),
     admissionDate: z.coerce.date().max(new Date(), "Date cannot be in the future"),
     dischargeDate: z.coerce.date().max(new Date(), "Date cannot be in the future"),

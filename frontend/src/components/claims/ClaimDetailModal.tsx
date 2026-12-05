@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import ModalPortal from "@/components/ui/ModalPortal";
 import ClaimDeliveryControls from "./ClaimDeliveryControls";
+import ClaimEditForm from "./ClaimEditForm";
 import ClaimStageSummary from "./ClaimStageSummary";
 import MankradoDetails from "./MankradoDetails";
 import MankradoHistory from "./MankradoHistory";
@@ -265,6 +266,16 @@ export default function ClaimDetailModal({
             ) : (
               <>
                 <ClaimStageSummary claim={detail} audience={audience} />
+                {audience === "staff" && (
+                  <ClaimEditForm
+                    key={`edit:${detail.id}`}
+                    claim={detail}
+                    onSaved={async () => {
+                      await load();
+                      await onChanged?.();
+                    }}
+                  />
+                )}
                 {audience === "staff" && (
                   <ClaimDeliveryControls
                     key={`delivery:${detail.id}`}

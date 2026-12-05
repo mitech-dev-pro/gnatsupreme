@@ -26,16 +26,40 @@ const payableSchema = z
     z.number().finite().nonnegative().transform(String),
   ])
   .nullable();
+// Confirmed from a live rejection (2026-12-04): a validation failure on /claim/submit comes
+// back as HTTP 200 with this shape, not an HTTP error -- {"errors":{"errors":{"mobileNumber":
+// "Mobile number is required", ...},"done":false}}. Distinct from the success envelope below,
+// so it must be checked first; this is a definite, non-retryable rejection (FAILED, not
+// UNKNOWN), and its field messages are the actual reason, worth showing instead of the generic
+// "could not be confirmed" message.
+const validationRejectionSchema = z.object({
+  errors: z.object({ errors: z.record(z.string(), z.string()), done: z.literal(false) }),
+});
+
 // Confirmed submission response from the live sandbox (2026-09-08 Postman test):
-// {"status":"200","claimId":"316192"} -- no externalStatus/submittedAt are returned.
+// {"status":"200","claimId":"316192"} -- no externalStatus/submittedAt are returned. A real TPD
+// acceptance (2026-12-05) came back with the same envelope but "claimNumber" instead of
+// "claimId" -- {"status":"200","claimNumber":"TP-1205-317206"} -- which this earlier schema
+// didn't recognize, so a genuine acceptance was wrongly reported as UNKNOWN. Both keys are
+// accepted now; whichever Mankrado actually sends is used.
+const claimIdentifier = z
+  .union([z.string().trim().min(1).max(200), z.number().int().positive()])
+  .transform(String);
 export function parseSubmission(value: unknown): ClaimSubmissionResult {
+  const rejection = validationRejectionSchema.safeParse(value);
+  if (rejection.success)
+    throw new ClaimsDeliveryError(
+      "FAILED",
+      "VALIDATION_REJECTED",
+      `Claims Portal rejected this claim: ${Object.values(rejection.data.errors.errors).join("; ")}`,
+    );
   const result = z
     .object({
       status: z.union([z.literal("200"), z.literal(200)]),
-      claimId: z
-        .union([z.string().trim().min(1).max(200), z.number().int().positive()])
-        .transform(String),
+      claimId: claimIdentifier.optional(),
+      claimNumber: claimIdentifier.optional(),
     })
+    .refine((envelope) => Boolean(envelope.claimId ?? envelope.claimNumber))
     .safeParse(value);
   if (!result.success)
     throw new ClaimsDeliveryError(
@@ -43,7 +67,10 @@ export function parseSubmission(value: unknown): ClaimSubmissionResult {
       "INVALID_RESPONSE",
       "Claims Portal acceptance could not be confirmed. Check claim history before attempting another submission.",
     );
-  return { externalClaimId: result.data.claimId, status: "SUBMITTED" };
+  return {
+    externalClaimId: (result.data.claimId ?? result.data.claimNumber)!,
+    status: "SUBMITTED",
+  };
 }
 // Confirmed from a live request (2026-11-06): a staffId with no claims on file comes back as
 // HTTP 200 with an in-band {"status":400,"message":"Bad request. Unknown staffID"} body, not an

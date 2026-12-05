@@ -426,8 +426,7 @@ export default function ClaimNew() {
     Boolean(claimType) &&
     nightsEligible &&
     documentsComplete &&
-    hasGhanaCardIdDigits(claimantIdNumber) &&
-    contact.primaryPhone.trim().length >= 7;
+    hasGhanaCardIdDigits(claimantIdNumber);
 
   if (draft.loading || draft.loadError)
     return (
@@ -723,8 +722,7 @@ export default function ClaimNew() {
                       <SectionTitle>Contact details</SectionTitle>
                       <InputField
                         label="Mobile number"
-                        required
-                        hint="Required by Claims Portal to submit this claim."
+                        hint="Claims Portal uses this to confirm receipt. Leave blank if unavailable."
                         value={contact.primaryPhone}
                         onChange={(event) =>
                           setContact((current) => ({

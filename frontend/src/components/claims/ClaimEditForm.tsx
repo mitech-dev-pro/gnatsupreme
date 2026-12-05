@@ -174,7 +174,6 @@ export default function ClaimEditForm({
       <div className="grid gap-4 sm:grid-cols-2">
         <InputField
           label="Mobile number"
-          required
           value={primaryPhone}
           onChange={(event) => setPrimaryPhone(event.target.value)}
           placeholder="024XXXXXXX"

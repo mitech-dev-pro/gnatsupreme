@@ -27,21 +27,20 @@ test("a staff DEATH submission is not restricted to a spouse claimant", () => {
   assert.equal(submissionSchema.safeParse(death).success, true);
 });
 
-test("submissionSchema rejects a malformed or missing contact phone", () => {
+test("submissionSchema rejects a malformed contact phone but allows it to be omitted", () => {
   const invalid = {
     ...death,
     claimantContact: { ...death.claimantContact, primaryPhone: "12" },
   };
   assert.equal(submissionSchema.safeParse(invalid).success, false);
 
-  const empty = {
+  // Payee name and phone are optional at submission -- a missing phone must never block saving
+  // or submitting a claim locally (see mankrado.contract.ts for how Claims Portal is told).
+  const sparse = {
     ...death,
     claimantContact: { ...death.claimantContact, primaryPhone: "" },
+    paymentDetails: {},
   };
-  assert.equal(submissionSchema.safeParse(empty).success, false);
-
-  // Payee name is still optional at submission -- no paymentDetails passes on its own.
-  const sparse = { ...death, paymentDetails: {} };
   assert.equal(submissionSchema.safeParse(sparse).success, true);
 });
 

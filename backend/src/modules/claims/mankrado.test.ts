@@ -100,6 +100,15 @@ test("DEATH/TPD send relationship as MEMBER/SPOUSE and subjectName alongside aff
   assert.equal(form.get("subjectName"), "Test Subject");
 });
 
+test("mobileNumber is always sent, blank when the claimant has no phone on file", () => {
+  const noPhone: ClaimSubmissionInput = {
+    ...input,
+    claimantContact: { fullName: "Test Contact" },
+  };
+  assert.equal(submissionForm(noPhone).get("mobileNumber"), "");
+  assert.equal(submissionForm(input).get("mobileNumber"), "0200000000");
+});
+
 test("CRITICAL_ILLNESS always sends illnessOther, blank or not, since append() would otherwise drop an empty value", () => {
   const ci: ClaimSubmissionInput = {
     ...input,

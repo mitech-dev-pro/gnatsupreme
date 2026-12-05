@@ -48,7 +48,6 @@ export function submissionForm(input: ClaimSubmissionInput) {
     claimantIdType: input.claimantIdType,
     ghanaCardNumber: input.claimantIdNumber,
     claimant: input.claimantName,
-    mobileNumber: input.claimantContact.primaryPhone,
     paymentMethod: input.paymentMethod,
     // Extras kept alongside the confirmed fields; see comment above.
     submissionReference: input.idempotencyKey,
@@ -57,6 +56,15 @@ export function submissionForm(input: ClaimSubmissionInput) {
     notes: input.notes,
   };
   Object.entries(fields).forEach(([key, value]) => append(key, value));
+  // Claims Portal wants mobileNumber present, but a missing phone number must never block a
+  // claim locally -- sent as an empty string rather than omitted (append()'s generic
+  // empty-value skip would otherwise drop it entirely), same treatment as illnessOther below.
+  form.append(
+    "mobileNumber",
+    typeof input.claimantContact.primaryPhone === "string"
+      ? input.claimantContact.primaryPhone
+      : "",
+  );
   Object.entries(input.claimantContact)
     .filter(([key]) => key !== "primaryPhone")
     .forEach(([key, value]) => append(key === "fullName" ? "contactName" : key, value));

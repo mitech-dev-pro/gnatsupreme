@@ -49,6 +49,9 @@ export function submissionForm(input: ClaimSubmissionInput) {
     ghanaCardNumber: input.claimantIdNumber,
     claimant: input.claimantName,
     paymentMethod: input.paymentMethod,
+    // Shared across every claim type (the estimated benefit amount, not a per-type claimDetails
+    // field) -- see ClaimSubmissionInput.benefit.
+    benefit: input.benefit,
     // Extras kept alongside the confirmed fields; see comment above.
     submissionReference: input.idempotencyKey,
     memberName: input.member.fullName,
@@ -56,9 +59,6 @@ export function submissionForm(input: ClaimSubmissionInput) {
     notes: input.notes,
   };
   Object.entries(fields).forEach(([key, value]) => append(key, value));
-  // Claims Portal wants mobileNumber present, but a missing phone number must never block a
-  // claim locally -- sent as an empty string rather than omitted (append()'s generic
-  // empty-value skip would otherwise drop it entirely), same treatment as illnessOther below.
   form.append(
     "mobileNumber",
     typeof input.claimantContact.primaryPhone === "string"
@@ -68,13 +68,6 @@ export function submissionForm(input: ClaimSubmissionInput) {
   Object.entries(input.claimantContact)
     .filter(([key]) => key !== "primaryPhone")
     .forEach(([key, value]) => append(key === "fullName" ? "contactName" : key, value));
-  // Confirmed via a live sandbox test (2026-12-05): DEATH/TOTAL_PERMANENT_DISABILITY's
-  // "relationship" field is required to hold the MEMBER/SPOUSE distinction, not our own
-  // free-text description (e.g. "Spouse", "Mother") -- sent instead under "relationshipDetail"
-  // so it isn't lost. These two types also require the subject's name under the literal key
-  // "subjectName", sent alongside (not instead of) "affectedLive". CRITICAL_ILLNESS/
-  // HOSPITALIZATION only ever needed "affectedLive" (2026-12-04 rejection), so this is scoped to
-  // DEATH/TPD specifically rather than applied everywhere.
   const isDeathOrTpd =
     input.claimType === "DEATH" || input.claimType === "TOTAL_PERMANENT_DISABILITY";
   const isCriticalIllness = input.claimType === "CRITICAL_ILLNESS";

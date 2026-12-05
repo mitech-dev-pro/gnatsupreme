@@ -351,9 +351,113 @@ sudo apt install -y certbot python3-certbot-nginx
 sudo certbot --nginx -d fapem.milifeghana.com
 ```
 
-Certbot rewrites the Nginx config to add the 443 server block and redirect HTTP → HTTPS, and installs a renewal timer (`systemctl status certbot.timer`).
+Certbot rewrites the Nginx config to add the 443 server block and (normally) a redirect from the port-80 block. **Verify the redirect actually landed** — `sudo nginx -T | grep -A3 "listen 80"` should show a `return 301 https://$host$request_uri;` (or equivalent) in the port-80 server block; if it doesn't (certbot occasionally leaves the HTTP block unredirected depending on the installed version/flags), add it yourself:
+
+```nginx
+server {
+    listen 80;
+    listen [::]:80;
+    server_name fapem.milifeghana.com;
+    return 301 https://$host$request_uri;
+}
+```
+
+Also confirm the renewal timer is active (`systemctl status certbot.timer`).
 
 Set `FRONTEND_ORIGIN` in the backend env file to the exact HTTPS origin (`https://fapem.milifeghana.com`) — the app uses credentialed cookies, so this cannot be `*`.
+
+### 6a. Security headers
+
+`helmet()` in `backend/src/app.ts` already covers every `/api/*` response, but the static frontend (served directly by Nginx at `/`, never touching Express — see section 0) gets nothing by default. An [HTTP Observatory](https://developer.mozilla.org/en-US/observatory) scan of the bare frontend will fail on exactly this (missing CSP, HSTS, X-Frame-Options, X-Content-Type-Options, Referrer-Policy) until these are added at the Nginx layer.
+
+Create `/etc/nginx/snippets/security-headers.conf` (shared so the 443 server block and any other site can `include` the same file):
+
+```nginx
+# CSP tailored to this app's actual resources: same-origin scripts/styles/API, Google Fonts,
+# no third-party embeds. script-src has no 'unsafe-inline' -- index.html's only inline script
+# was moved to frontend/public/theme-init.js for exactly this reason; if you add a genuinely
+# inline <script> back to index.html, this will need a nonce or hash, not a blanket relaxation.
+add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
+add_header X-Content-Type-Options "nosniff" always;
+add_header X-Frame-Options "DENY" always;
+add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+add_header Cross-Origin-Opener-Policy "same-origin" always;
+add_header Cross-Origin-Resource-Policy "same-origin" always;
+# Cross-Origin-Embedder-Policy is deliberately left out -- require-corp/credentialless would
+# block the cross-origin Google Fonts request above unless those requests also carried a
+# matching CORP header, which fonts.gstatic.com doesn't send. Scores neutrally either way on
+# Observatory, so it's not worth breaking fonts over.
+# HSTS: only ever `include` this snippet inside the 443 (TLS) server block -- a plain-HTTP
+# response enforcing HSTS makes no sense and some clients ignore/reject it there. This
+# deployment's port-80 block is redirect-only (see above) and never includes this file, so the
+# header is hardcoded rather than branched on $scheme; `map` isn't usable here anyway since it's
+# only valid in the top-level http {} context, not inside a location-level include. Starts short
+# per hstspreload.org's own advice -- raise the max-age once you've confirmed nothing on the site
+# still needs plain HTTP, and only add "preload" if you're prepared to submit to the HSTS preload
+# list (that one is effectively permanent -- removal takes months to propagate even after you
+# stop sending the header).
+add_header Strict-Transport-Security "max-age=15768000; includeSubDomains" always;
+```
+
+Include it in the 443 server block that certbot created. **Nginx's `add_header` inheritance has a sharp edge here**: a location only inherits its parent's `add_header` list when that location has *zero* `add_header` of its own -- and two of this site's locations (the versioned-asset one and `/index.html`) already set their own `Cache-Control`. Add the `include` once at the server level (covers `/api/` and the plain `location /`, which have no `add_header` of their own) *and again inside those two Cache-Control locations specifically*, or the exact responses the Observatory scan actually requests (`/index.html`, and every `.js`/`.css` asset) will silently get none of this:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name fapem.milifeghana.com;
+    # ... certbot's ssl_certificate / ssl_certificate_key / include options-ssl-nginx.conf ...
+
+    include snippets/security-headers.conf;
+
+    client_max_body_size 10m;
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 1024;
+    gzip_comp_level 5;
+    gzip_types application/json application/javascript text/css text/plain text/xml image/svg+xml;
+
+    root /var/www/gnatsupreme-portal;
+    index index.html;
+
+    location /api/ {
+        proxy_pass http://gnatsupreme_api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 10s;
+        proxy_read_timeout 60s;
+    }
+
+    location ~* \.(?:js|css|svg|png|jpg|jpeg|gif|webp|woff2?)$ {
+        include snippets/security-headers.conf;
+        try_files $uri =404;
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+    }
+
+    location = /index.html {
+        include snippets/security-headers.conf;
+        expires -1;
+        add_header Cache-Control "no-cache, no-store, must-revalidate";
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
+```
+
+Then validate and reload:
+
+```bash
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+Re-run the Observatory scan afterward to confirm the CSP doesn't break anything in practice (Google Fonts failing to load, or the API becoming unreachable, would show up immediately as a visibly broken page -- check the browser console for CSP violation reports, which name the exact blocked resource and directive).
 
 ## 7. Backups
 

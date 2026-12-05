@@ -14,9 +14,9 @@ export type ClaimSubmissionInput = {
   claimantContact: Record<string, unknown>;
   claimDetails: Record<string, unknown>;
   // The estimated benefit amount (activeBenefit()'s result at submission time) -- sent to Claims
-  // Portal as claimAmount for every claim type, not a per-type field, so it lives alongside the
+  // Portal as "benefit" for every claim type, not a per-type field, so it lives alongside the
   // other shared fields rather than inside claimDetails.
-  claimAmount?: string | null;
+  benefit?: string | null;
   paymentMethod: string;
   paymentDetails: Record<string, unknown>;
   notes?: string | null;

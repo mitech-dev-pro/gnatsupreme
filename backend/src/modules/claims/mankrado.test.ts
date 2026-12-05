@@ -109,14 +109,14 @@ test("mobileNumber is always sent, blank when the claimant has no phone on file"
   assert.equal(submissionForm(input).get("mobileNumber"), "0200000000");
 });
 
-test("claimAmount is sent for every claim type when an estimate exists, and omitted when there isn't one", () => {
-  assert.equal(submissionForm({ ...input, claimAmount: "500.00" }).get("claimAmount"), "500.00");
-  assert.equal(submissionForm({ ...input, claimAmount: null }).has("claimAmount"), false);
-  assert.equal(submissionForm(input).has("claimAmount"), false);
+test("benefit is sent for every claim type when an estimate exists, and omitted when there isn't one", () => {
+  assert.equal(submissionForm({ ...input, benefit: "500.00" }).get("benefit"), "500.00");
+  assert.equal(submissionForm({ ...input, benefit: null }).has("benefit"), false);
+  assert.equal(submissionForm(input).has("benefit"), false);
   const death: ClaimSubmissionInput = {
     ...input,
     claimType: "DEATH",
-    claimAmount: "1000.00",
+    benefit: "1000.00",
     claimDetails: {
       subjectName: "Test Subject",
       relationship: "Self",
@@ -125,7 +125,7 @@ test("claimAmount is sent for every claim type when an estimate exists, and omit
     },
     documents: [],
   };
-  assert.equal(submissionForm(death).get("claimAmount"), "1000.00");
+  assert.equal(submissionForm(death).get("benefit"), "1000.00");
 });
 
 test("CRITICAL_ILLNESS always sends illnessOther, blank or not, since append() would otherwise drop an empty value", () => {

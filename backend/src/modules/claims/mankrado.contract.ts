@@ -50,8 +50,8 @@ export function submissionForm(input: ClaimSubmissionInput) {
     claimant: input.claimantName,
     paymentMethod: input.paymentMethod,
     // Shared across every claim type (the estimated benefit amount, not a per-type claimDetails
-    // field) -- see ClaimSubmissionInput.claimAmount.
-    claimAmount: input.claimAmount,
+    // field) -- see ClaimSubmissionInput.benefit.
+    benefit: input.benefit,
     // Extras kept alongside the confirmed fields; see comment above.
     submissionReference: input.idempotencyKey,
     memberName: input.member.fullName,

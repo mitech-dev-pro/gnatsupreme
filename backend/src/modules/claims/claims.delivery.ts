@@ -133,6 +133,7 @@ export async function deliverClaim(
       claimantIdNumber: claim.claimantIdNumber,
       claimantContact: (claim.claimantContact ?? {}) as Record<string, unknown>,
       claimDetails: (claim.claimDetails ?? {}) as Record<string, unknown>,
+      claimAmount: claim.estimatedAmount?.toString() ?? null,
       paymentMethod: claim.paymentMethod,
       paymentDetails: (claim.paymentDetails ?? {}) as Record<string, unknown>,
       notes: claim.notes,

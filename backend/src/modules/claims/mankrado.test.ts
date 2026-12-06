@@ -66,7 +66,7 @@ test("multipart uses mapped fields, dates, actual file bytes, API key, and prese
     assert.equal(form.get("contactName"), "Test Contact");
     assert.equal(form.get("primaryPhone"), "0200000000");
     assert.equal(form.get("mobileNumber"), "0244000000");
-    assert.equal(form.get("staffName"), "Test Member");
+    assert.equal(form.get("staff"), "Test Member");
     assert.equal(form.get("memberName"), "Test Member");
     assert.equal(form.has("claimant"), false);
     assert.equal(form.get("administrator"), "Test Admin");

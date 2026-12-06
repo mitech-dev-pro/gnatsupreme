@@ -49,9 +49,8 @@ export function submissionForm(input: ClaimSubmissionInput) {
     // Extras kept alongside the confirmed fields; see comment above.
     submissionReference: input.idempotencyKey,
     memberName: input.member.fullName,
-    // Confirmed via live testing (2026-12-06): Claims Portal rejected "staff" with "Staff name is
-    // required" even when populated -- mirrors staffId's naming, displayed as "Policy Holder".
-    staffName: input.member.fullName,
+    // Confirmed key per Mankrado documentation: "staff" (displayed as "Policy Holder").
+    staff: input.member.fullName,
     claimantType: input.claimantType,
     notes: input.notes,
     // Confirmed via live testing (2026-12-06): the staff user who logged the claim, displayed as

@@ -813,7 +813,6 @@ model MemberChangeRequest {
 model BenefitPlanVersion {
   id               Int             @id @default(autoincrement())
   effectiveFrom    DateTime        @unique @map("effective_from") @db.Date
-  monthlyPremium   Decimal         @map("monthly_premium") @db.Decimal(12, 2)
   collectionMethod String          @map("collection_method")
   note             String?
   createdById      Int             @map("created_by_id")

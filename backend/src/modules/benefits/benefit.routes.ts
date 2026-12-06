@@ -113,7 +113,6 @@ benefitRouter.post("/", async (request, response) => {
   const plan = await prisma.benefitPlanVersion.create({
     data: {
       effectiveFrom: parsed.data.effectiveFrom,
-      monthlyPremium: parsed.data.monthlyPremium,
       collectionMethod: parsed.data.collectionMethod,
       note: parsed.data.note,
       createdById: actor.id,
@@ -187,7 +186,6 @@ benefitRouter.patch("/:id", async (request, response) => {
       where: { id: before.id },
       data: {
         effectiveFrom: parsed.data.effectiveFrom,
-        monthlyPremium: parsed.data.monthlyPremium,
         collectionMethod: parsed.data.collectionMethod,
         note: parsed.data.note,
         benefits: {

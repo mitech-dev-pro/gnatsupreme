@@ -30,7 +30,6 @@ export function BenefitsTab({ canEdit }: { canEdit: boolean }) {
   const [busy, setBusy] = useState(false);
 
   const [effectiveFrom, setEffectiveFrom] = useState("");
-  const [monthlyPremium, setMonthlyPremium] = useState("");
   const [collectionMethod, setCollectionMethod] = useState("");
   const [benefits, setBenefits] = useState(EMPTY_BENEFITS);
 
@@ -65,7 +64,6 @@ export function BenefitsTab({ canEdit }: { canEdit: boolean }) {
   };
 
   const populatePlanForm = (source: BenefitPlan | null) => {
-    setMonthlyPremium(source?.monthlyPremium ?? "");
     setCollectionMethod(source?.collectionMethod ?? "");
     setBenefits(
       Object.fromEntries(
@@ -118,7 +116,6 @@ export function BenefitsTab({ canEdit }: { canEdit: boolean }) {
     try {
       const payload = {
         effectiveFrom,
-        monthlyPremium,
         collectionMethod,
         benefits: Object.fromEntries(
           BENEFIT_KEYS.map((key) => [
@@ -146,7 +143,6 @@ export function BenefitsTab({ canEdit }: { canEdit: boolean }) {
       setShowForm(false);
       setEditingPlanId(null);
       setEffectiveFrom("");
-      setMonthlyPremium("");
       setCollectionMethod("");
       setBenefits(EMPTY_BENEFITS());
       await load();
@@ -179,12 +175,6 @@ export function BenefitsTab({ canEdit }: { canEdit: boolean }) {
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold text-text-strong">Current Benefit Plan</h2>
-            {/* {current && (
-              <div className="mt-1 text-xs text-text-muted">
-                Effective {formatDate(current.effectiveFrom)} ·{" "}
-                {formatMoney(current.monthlyPremium)}/month via {current.collectionMethod}
-              </div>
-            )} */}
           </div>
           {canEdit && (
             <div className="flex flex-wrap gap-2">
@@ -216,8 +206,6 @@ export function BenefitsTab({ canEdit }: { canEdit: boolean }) {
           <div className="mb-4">
             <Alert tone="info">
               A new plan is scheduled for {formatDate(nextPlan.effectiveFrom)}
-              {/* at{" "}
-              {formatMoney(nextPlan.monthlyPremium)} per month. */}
             </Alert>
           </div>
         )}
@@ -274,23 +262,13 @@ export function BenefitsTab({ canEdit }: { canEdit: boolean }) {
               </button>
             )}
           </div>
-          <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <DatePicker
                 label="Effective From"
                 required
                 value={parseISODate(effectiveFrom)}
                 onChange={(date) => setEffectiveFrom(date ? toISODate(date) : "")}
-              />
-            </div>
-            <div>
-              <label className={labelClasses}>Monthly Premium (GHS)</label>
-              <input
-                value={monthlyPremium}
-                onChange={(e) => setMonthlyPremium(e.target.value)}
-                placeholder="0.00"
-                className={inputClasses}
-                required
               />
             </div>
             <div>
@@ -395,7 +373,7 @@ export function BenefitsTab({ canEdit }: { canEdit: boolean }) {
 
           <button
             type="submit"
-            disabled={busy || !effectiveFrom || !monthlyPremium || !collectionMethod}
+            disabled={busy || !effectiveFrom || !collectionMethod}
             className="rounded-lg bg-action-primary px-5 py-2.5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-60"
           >
             {busy

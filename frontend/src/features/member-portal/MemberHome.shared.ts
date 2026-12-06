@@ -39,7 +39,6 @@ export type BenefitLine = {
 };
 export type BenefitPlan = {
   effectiveFrom: string;
-  monthlyPremium: string;
   collectionMethod: string;
   note: string | null;
   benefits: BenefitLine[];

@@ -20,7 +20,6 @@ function plan(overrides: Record<string, unknown> = {}) {
   };
   return {
     effectiveFrom: "2026-01-01",
-    monthlyPremium: "10",
     collectionMethod: "Payroll deduction",
     note: null,
     benefits: {
@@ -68,12 +67,6 @@ test("an enabled critical illness benefit requires at least one named condition"
 test("named conditions are rejected on every benefit type except critical illness", () => {
   const data = plan();
   data.benefits.death = { ...data.benefits.death, namedConditions: ["Not allowed"] };
-  const result = createBenefitPlanSchema.safeParse(data);
-  assert.equal(result.success, false);
-});
-
-test("the monthly premium must be greater than zero", () => {
-  const data = plan({ monthlyPremium: "0" });
   const result = createBenefitPlanSchema.safeParse(data);
   assert.equal(result.success, false);
 });

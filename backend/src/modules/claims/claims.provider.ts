@@ -4,6 +4,10 @@ export type ClaimSubmissionInput = {
     id: number;
     controllerId: string;
     fullName: string;
+    // The Policy Holder's own phone number ("mobileNumber" on the wire) -- confirmed via live
+    // testing (2026-12-06) to be distinct from claimantContact.primaryPhone. Blank, not omitted,
+    // when the member has none on file.
+    phone: string | null;
   };
   claimType: string;
   // claimantId: string;
@@ -17,6 +21,11 @@ export type ClaimSubmissionInput = {
   // Portal as "benefit" for every claim type, not a per-type field, so it lives alongside the
   // other shared fields rather than inside claimDetails.
   benefit?: string | null;
+  // Confirmed via live testing (2026-12-06): the staff user who logged the claim (admins are the
+  // only lodgers), sent as "administrator"/"adminMobileNumber". Blank phone, not omitted, when
+  // the admin has none on file.
+  administrator?: string | null;
+  adminMobileNumber?: string | null;
   paymentMethod: string;
   paymentDetails: Record<string, unknown>;
   notes?: string | null;

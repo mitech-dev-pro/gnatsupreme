@@ -20,11 +20,6 @@ export const CLAIM_TYPE_VALUES: Record<string, string> = {
   CRITICAL_ILLNESS: "ci",
   HOSPITALIZATION: "hospital",
 };
-const CLAIM_DETAIL_FIELD_OVERRIDES: Record<string, string> = {
-  // Confirmed from a live rejection (2026-12-04): Claims Portal requires the covered person's
-  // name under this key, not our internal "subjectName".
-  subjectName: "affectedLive",
-};
 // death_doc is reserved until its meaning is confirmed.
 export const CLAIM_MAX_FILE_BYTES = 1_000_000;
 export const CLAIM_MIME_EXTENSIONS: Record<string, string[]> = {
@@ -47,7 +42,6 @@ export function submissionForm(input: ClaimSubmissionInput) {
     staffId: input.member.controllerId,
     claimantIdType: input.claimantIdType,
     ghanaCardNumber: input.claimantIdNumber,
-    claimant: input.claimantName,
     paymentMethod: input.paymentMethod,
     // Shared across every claim type (the estimated benefit amount, not a per-type claimDetails
     // field) -- see ClaimSubmissionInput.benefit.
@@ -55,19 +49,22 @@ export function submissionForm(input: ClaimSubmissionInput) {
     // Extras kept alongside the confirmed fields; see comment above.
     submissionReference: input.idempotencyKey,
     memberName: input.member.fullName,
+    // Confirmed via live testing (2026-12-06): Claims Portal displays this as "Policy Holder".
+    staff: input.member.fullName,
     claimantType: input.claimantType,
     notes: input.notes,
+    // Confirmed via live testing (2026-12-06): the staff user who logged the claim, displayed as
+    // "Administrator"/"Admin Mobile Number" -- admins are the only lodgers.
+    administrator: input.administrator,
   };
   Object.entries(fields).forEach(([key, value]) => append(key, value));
-  form.append(
-    "mobileNumber",
-    typeof input.claimantContact.primaryPhone === "string"
-      ? input.claimantContact.primaryPhone
-      : "",
+  // Confirmed via live testing (2026-12-06): Claims Portal displays this as "Policy Holder
+  // Number" -- the member's own phone, not the claimant/contact phone.
+  form.append("mobileNumber", input.member.phone ?? "");
+  form.append("adminMobileNumber", input.adminMobileNumber ?? "");
+  Object.entries(input.claimantContact).forEach(([key, value]) =>
+    append(key === "fullName" ? "contactName" : key, value),
   );
-  Object.entries(input.claimantContact)
-    .filter(([key]) => key !== "primaryPhone")
-    .forEach(([key, value]) => append(key === "fullName" ? "contactName" : key, value));
   const isDeathOrTpd =
     input.claimType === "DEATH" || input.claimType === "TOTAL_PERMANENT_DISABILITY";
   const isCriticalIllness = input.claimType === "CRITICAL_ILLNESS";
@@ -81,8 +78,7 @@ export function submissionForm(input: ClaimSubmissionInput) {
     // CRITICAL_ILLNESS submission, even blank (when illness isn't "Others"), and append()'s
     // generic empty-value skip would otherwise drop it.
     if (isCriticalIllness && key === "illnessOther") return;
-    append(CLAIM_DETAIL_FIELD_OVERRIDES[key] ?? key, value);
-    if (isDeathOrTpd && key === "subjectName") append("subjectName", value);
+    append(key, value);
   });
   if (isCriticalIllness)
     form.append(

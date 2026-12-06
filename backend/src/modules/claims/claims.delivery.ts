@@ -9,7 +9,11 @@ import {
 } from "./claims.provider.js";
 import { ClaimDocumentError, loadClaimDocuments } from "./claims.documents.js";
 
-export type DeliveryClaim = ExternalClaimSubmission & { member: ClaimSubmissionInput["member"] };
+const DELIVERY_INCLUDE = { member: true, submittedBy: true } as const;
+export type DeliveryClaim = ExternalClaimSubmission & {
+  member: ClaimSubmissionInput["member"];
+  submittedBy: { fullName: string; phone: string | null } | null;
+};
 export interface ClaimDeliveryDependencies {
   db: {
     externalClaimSubmission: {
@@ -18,7 +22,7 @@ export interface ClaimDeliveryDependencies {
       ): PromiseLike<{ count: number }>;
       findUniqueOrThrow(args: {
         where: { id: number };
-        include: { member: true };
+        include: typeof DELIVERY_INCLUDE;
       }): PromiseLike<DeliveryClaim>;
       findUniqueOrThrow(args: { where: { id: number } }): PromiseLike<ExternalClaimSubmission>;
       update(args: Prisma.ExternalClaimSubmissionUpdateArgs): PromiseLike<ExternalClaimSubmission>;
@@ -30,10 +34,13 @@ export interface ClaimDeliveryDependencies {
 
 function readDeliveryClaim(args: {
   where: { id: number };
-  include: { member: true };
+  include: typeof DELIVERY_INCLUDE;
 }): Promise<DeliveryClaim>;
 function readDeliveryClaim(args: { where: { id: number } }): Promise<ExternalClaimSubmission>;
-async function readDeliveryClaim(args: { where: { id: number }; include?: { member: true } }) {
+async function readDeliveryClaim(args: {
+  where: { id: number };
+  include?: typeof DELIVERY_INCLUDE;
+}) {
   return args.include
     ? prisma.externalClaimSubmission.findUniqueOrThrow({ where: args.where, include: args.include })
     : prisma.externalClaimSubmission.findUniqueOrThrow({ where: args.where });
@@ -106,7 +113,7 @@ export async function deliverClaim(
   try {
     const claim = await db.externalClaimSubmission.findUniqueOrThrow({
       where: { id },
-      include: { member: true },
+      include: DELIVERY_INCLUDE,
     });
     if (
       !claim.claimType ||
@@ -138,6 +145,8 @@ export async function deliverClaim(
       paymentDetails: (claim.paymentDetails ?? {}) as Record<string, unknown>,
       notes: claim.notes,
       documents,
+      administrator: claim.submittedBy?.fullName ?? null,
+      adminMobileNumber: claim.submittedBy?.phone ?? "",
     };
     requestStarted = true;
     const result = await provider.createSubmission(input);

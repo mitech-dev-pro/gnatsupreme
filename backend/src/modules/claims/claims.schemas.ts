@@ -10,8 +10,7 @@ const deathTpdDetailsSchema = z.object({
 const criticalIllnessDetailsSchema = z.object({
   // The affected life -- the covered person the diagnosis concerns (claimed on the member's or
   // spouse's policy, but not always the same name as the claimant filing it). Mirrors
-  // deathTpdDetailsSchema's subjectName; Claims Portal requires it as "affectedLive" (see
-  // mankrado.contract.ts's CLAIM_DETAIL_FIELD_OVERRIDES).
+  // deathTpdDetailsSchema's subjectName; sent to Claims Portal as-is.
   subjectName: z.string().trim().min(2).max(120),
   diagnosisDate: z.coerce.date().max(new Date(), "Date cannot be in the future"),
   diagnosingHospital: z.string().trim().min(2).max(160),

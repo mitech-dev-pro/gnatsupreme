@@ -19,7 +19,7 @@ import {
 
 const input: ClaimSubmissionInput = {
   idempotencyKey: "staff:1:test",
-  member: { id: 1, controllerId: "123456", fullName: "Test Member" },
+  member: { id: 1, controllerId: "123456", fullName: "Test Member", phone: "0244000000" },
   claimType: "HOSPITALIZATION",
   claimantType: "MEMBER",
   claimantName: "Test Member",
@@ -34,6 +34,8 @@ const input: ClaimSubmissionInput = {
   },
   paymentMethod: "CHEQUE",
   paymentDetails: { payeeName: "Test Member" },
+  administrator: "Test Admin",
+  adminMobileNumber: "0277000000",
   documents: [
     {
       field: "hospital_med",
@@ -62,13 +64,18 @@ test("multipart uses mapped fields, dates, actual file bytes, API key, and prese
     assert.equal(form.has("staff_id"), false);
     assert.equal(form.get("submissionReference"), input.idempotencyKey);
     assert.equal(form.get("contactName"), "Test Contact");
-    assert.equal(form.get("mobileNumber"), "0200000000");
-    assert.equal(form.get("claimant"), "Test Member");
+    assert.equal(form.get("primaryPhone"), "0200000000");
+    assert.equal(form.get("mobileNumber"), "0244000000");
+    assert.equal(form.get("staff"), "Test Member");
+    assert.equal(form.get("memberName"), "Test Member");
+    assert.equal(form.has("claimant"), false);
+    assert.equal(form.get("administrator"), "Test Admin");
+    assert.equal(form.get("adminMobileNumber"), "0277000000");
     assert.equal(form.get("payeeName"), "Test Member");
     assert.equal(form.get("admissionDate"), "2026-08-01");
     assert.equal(form.has("adminDate"), false);
-    assert.equal(form.get("affectedLive"), "Test Subject");
-    assert.equal(form.has("subjectName"), false);
+    assert.equal(form.get("subjectName"), "Test Subject");
+    assert.equal(form.has("affectedLive"), false);
     assert.equal(form.get("claimType"), "hospital");
     assert.equal(form.get("ghanaCardNumber"), "TEST");
     assert.equal(await (form.get("hospital_med") as File).text(), "%PDF-1.4 test");
@@ -80,7 +87,7 @@ test("multipart uses mapped fields, dates, actual file bytes, API key, and prese
   assert.equal((await provider.createSubmission(input)).externalClaimId, "MK-1");
 });
 
-test("DEATH/TPD send relationship as MEMBER/SPOUSE and subjectName alongside affectedLive", () => {
+test("DEATH/TPD send relationship as MEMBER/SPOUSE and subjectName as-is", () => {
   const death: ClaimSubmissionInput = {
     ...input,
     claimType: "DEATH",
@@ -96,17 +103,20 @@ test("DEATH/TPD send relationship as MEMBER/SPOUSE and subjectName alongside aff
   const form = submissionForm(death);
   assert.equal(form.get("relationship"), "SPOUSE");
   assert.equal(form.get("relationshipDetail"), "Mother");
-  assert.equal(form.get("affectedLive"), "Test Subject");
   assert.equal(form.get("subjectName"), "Test Subject");
+  assert.equal(form.has("affectedLive"), false);
 });
 
-test("mobileNumber is always sent, blank when the claimant has no phone on file", () => {
-  const noPhone: ClaimSubmissionInput = {
+test("mobileNumber (Policy Holder Number) and adminMobileNumber are always sent, blank when absent", () => {
+  const noPhones: ClaimSubmissionInput = {
     ...input,
-    claimantContact: { fullName: "Test Contact" },
+    member: { ...input.member, phone: null },
+    adminMobileNumber: "",
   };
-  assert.equal(submissionForm(noPhone).get("mobileNumber"), "");
-  assert.equal(submissionForm(input).get("mobileNumber"), "0200000000");
+  assert.equal(submissionForm(noPhones).get("mobileNumber"), "");
+  assert.equal(submissionForm(noPhones).get("adminMobileNumber"), "");
+  assert.equal(submissionForm(input).get("mobileNumber"), "0244000000");
+  assert.equal(submissionForm(input).get("adminMobileNumber"), "0277000000");
 });
 
 test("benefit is sent for every claim type when an estimate exists, and omitted when there isn't one", () => {
@@ -344,6 +354,7 @@ function deliveryFixture(overrides: Partial<DeliveryClaim> = {}, fail = false) {
     id: 1,
     idempotencyKey: input.idempotencyKey,
     member: input.member,
+    submittedBy: { fullName: "Test Admin", phone: "0277000000" },
     claimType: "HOSPITALIZATION",
     claimantType: input.claimantType,
     claimantName: input.claimantName,

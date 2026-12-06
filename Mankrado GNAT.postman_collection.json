@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "d7733bb9-e76c-4221-9967-e1172f544fb2",
     "name": "Mankrado GNAT",
-    "description": "Hits the Claims Portal (Mankrado) API directly -- the same endpoints backend/src/modules/claims/mankrado.provider.ts calls. Updated 2026-12-06 after live testing of a real accepted claim confirmed the exact field mapping below (superseding the 2026-12-04/05 affectedLive/claimant guesses).\n\nFields mirror backend/src/modules/claims/mankrado.contract.ts exactly:\n- claimType uses the short codes (death/tpd/ci/hospital), not our internal enum\n- admissionDate is sent as-is (no renaming); subjectName is sent as-is, no longer renamed/duplicated\n- staff is the Policy Holder's name (same value as memberName); mobileNumber is the Policy Holder's own phone number, NOT the claimant/contact phone\n- administrator is the staff admin who logged the claim (admins are the only lodgers); adminMobileNumber is that admin's phone, sent blank if they have none on file\n- contactName is claimantContact.fullName; the claimant's own phone (if any) is sent separately as primaryPhone\n- Get claim details uses claimdetails/:id (no \"claims/\" segment) -- the earlier version of this collection had that wrong, which is what caused a 404 that looked fine in isolation but didn't match what our backend actually calls.\n\nSet variables before running: baseUrl (sandbox host, no trailing /gnatsupreme -- that's in each request's path), apiKey, staffId.",
+    "description": "Hits the Claims Portal (Mankrado) API directly -- the same endpoints backend/src/modules/claims/mankrado.provider.ts calls. Updated 2026-12-06: trimmed to the exact field set backend/src/modules/claims/mankrado.contract.ts currently sends (an isolation test diagnosing \"Staff name is required\" -- see that file's TEMPORARILY DISABLED comments). memberName, administrator, adminMobileNumber, primaryPhone and relationshipDetail are deliberately NOT sent right now.\n\nFields mirror the contract exactly:\n- claimType uses the short codes (death/tpd/ci/hospital), not our internal enum\n- admissionDate is sent as-is (no renaming); subjectName is sent as-is, no renaming/duplication\n- staff is the Policy Holder's name; mobileNumber is the Policy Holder's own phone number, NOT the claimant/contact phone\n- contactName is claimantContact.fullName\n- Get claim details uses claimdetails/:id (no \"claims/\" segment) -- the earlier version of this collection had that wrong, which is what caused a 404 that looked fine in isolation but didn't match what our backend actually calls.\n\nSet variables before running: baseUrl (sandbox host, no trailing /gnatsupreme -- that's in each request's path), apiKey, staffId.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "_exporter_id": "37521535"
   },
@@ -13,9 +13,7 @@
     { "key": "ghanaCardNumber", "value": "GHA-123456789-9", "type": "string" },
     { "key": "claimantName", "value": "Carl Mensah", "type": "string" },
     { "key": "mobileNumber", "value": "0244000000", "type": "string", "description": "The Policy Holder's own phone number." },
-    { "key": "subjectName", "value": "Carl Mensah", "type": "string", "description": "The covered person's name -- who the claim is about." },
-    { "key": "administrator", "value": "Test Admin", "type": "string", "description": "The staff admin who logged the claim." },
-    { "key": "adminMobileNumber", "value": "0277000000", "type": "string", "description": "The admin's phone number -- send blank if none on file." }
+    { "key": "subjectName", "value": "Carl Mensah", "type": "string", "description": "The covered person's name -- who the claim is about." }
   ],
   "item": [
     {
@@ -61,10 +59,7 @@
             { "key": "paymentMethod", "value": "CHEQUE", "type": "text" },
             { "key": "benefit", "value": "500.00", "type": "text" },
             { "key": "submissionReference", "value": "test-death-{{$guid}}", "type": "text" },
-            { "key": "memberName", "value": "{{claimantName}}", "type": "text" },
             { "key": "staff", "value": "{{claimantName}}", "type": "text" },
-            { "key": "administrator", "value": "{{administrator}}", "type": "text" },
-            { "key": "adminMobileNumber", "value": "{{adminMobileNumber}}", "type": "text" },
             { "key": "claimantType", "value": "MEMBER", "type": "text" },
             { "key": "contactName", "value": "{{claimantName}}", "type": "text" },
             { "key": "nationality", "value": "Ghanaian", "type": "text" },
@@ -74,12 +69,6 @@
               "value": "MEMBER",
               "type": "text",
               "description": "Confirmed 2026-12-05: must be MEMBER or SPOUSE here, not a free-text description"
-            },
-            {
-              "key": "relationshipDetail",
-              "value": "Self",
-              "type": "text",
-              "description": "Our own free-text description (e.g. Spouse, Mother) -- not validated by Claims Portal"
             },
             { "key": "dateOfEvent", "value": "2026-10-01", "type": "text" },
             { "key": "cause", "value": "Test cause", "type": "text" },
@@ -130,10 +119,7 @@
             { "key": "paymentMethod", "value": "CHEQUE", "type": "text" },
             { "key": "benefit", "value": "500.00", "type": "text" },
             { "key": "submissionReference", "value": "test-tpd-{{$guid}}", "type": "text" },
-            { "key": "memberName", "value": "{{claimantName}}", "type": "text" },
             { "key": "staff", "value": "{{claimantName}}", "type": "text" },
-            { "key": "administrator", "value": "{{administrator}}", "type": "text" },
-            { "key": "adminMobileNumber", "value": "{{adminMobileNumber}}", "type": "text" },
             { "key": "claimantType", "value": "MEMBER", "type": "text" },
             { "key": "contactName", "value": "{{claimantName}}", "type": "text" },
             { "key": "nationality", "value": "Ghanaian", "type": "text" },
@@ -143,12 +129,6 @@
               "value": "MEMBER",
               "type": "text",
               "description": "Confirmed 2026-12-05: must be MEMBER or SPOUSE here, not a free-text description"
-            },
-            {
-              "key": "relationshipDetail",
-              "value": "Self",
-              "type": "text",
-              "description": "Our own free-text description (e.g. Spouse, Mother) -- not validated by Claims Portal"
             },
             { "key": "dateOfEvent", "value": "2026-10-01", "type": "text" },
             { "key": "cause", "value": "Test cause", "type": "text" },
@@ -192,10 +172,7 @@
             { "key": "paymentMethod", "value": "CHEQUE", "type": "text" },
             { "key": "benefit", "value": "500.00", "type": "text" },
             { "key": "submissionReference", "value": "test-ci-{{$guid}}", "type": "text" },
-            { "key": "memberName", "value": "{{claimantName}}", "type": "text" },
             { "key": "staff", "value": "{{claimantName}}", "type": "text" },
-            { "key": "administrator", "value": "{{administrator}}", "type": "text" },
-            { "key": "adminMobileNumber", "value": "{{adminMobileNumber}}", "type": "text" },
             { "key": "claimantType", "value": "MEMBER", "type": "text" },
             { "key": "contactName", "value": "{{claimantName}}", "type": "text" },
             { "key": "nationality", "value": "Ghanaian", "type": "text" },
@@ -250,10 +227,7 @@
             { "key": "paymentMethod", "value": "CHEQUE", "type": "text" },
             { "key": "benefit", "value": "500.00", "type": "text" },
             { "key": "submissionReference", "value": "test-hospital-{{$guid}}", "type": "text" },
-            { "key": "memberName", "value": "{{claimantName}}", "type": "text" },
             { "key": "staff", "value": "{{claimantName}}", "type": "text" },
-            { "key": "administrator", "value": "{{administrator}}", "type": "text" },
-            { "key": "adminMobileNumber", "value": "{{adminMobileNumber}}", "type": "text" },
             { "key": "claimantType", "value": "MEMBER", "type": "text" },
             { "key": "contactName", "value": "{{claimantName}}", "type": "text" },
             { "key": "nationality", "value": "Ghanaian", "type": "text" },

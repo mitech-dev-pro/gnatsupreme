@@ -64,13 +64,14 @@ test("multipart uses mapped fields, dates, actual file bytes, API key, and prese
     assert.equal(form.has("staff_id"), false);
     assert.equal(form.get("submissionReference"), input.idempotencyKey);
     assert.equal(form.get("contactName"), "Test Contact");
-    assert.equal(form.get("primaryPhone"), "0200000000");
     assert.equal(form.get("mobileNumber"), "0244000000");
     assert.equal(form.get("staff"), "Test Member");
-    assert.equal(form.get("memberName"), "Test Member");
     assert.equal(form.has("claimant"), false);
-    assert.equal(form.get("administrator"), "Test Admin");
-    assert.equal(form.get("adminMobileNumber"), "0277000000");
+    // TEMPORARILY DISABLED (2026-12-06) -- see mankrado.contract.ts's isolation-test comment.
+    assert.equal(form.has("primaryPhone"), false);
+    assert.equal(form.has("memberName"), false);
+    assert.equal(form.has("administrator"), false);
+    assert.equal(form.has("adminMobileNumber"), false);
     assert.equal(form.get("payeeName"), "Test Member");
     assert.equal(form.get("admissionDate"), "2026-08-01");
     assert.equal(form.has("adminDate"), false);
@@ -102,21 +103,16 @@ test("DEATH/TPD send relationship as MEMBER/SPOUSE and subjectName as-is", () =>
   };
   const form = submissionForm(death);
   assert.equal(form.get("relationship"), "SPOUSE");
-  assert.equal(form.get("relationshipDetail"), "Mother");
+  // relationshipDetail TEMPORARILY DISABLED (2026-12-06) -- see mankrado.contract.ts.
+  assert.equal(form.has("relationshipDetail"), false);
   assert.equal(form.get("subjectName"), "Test Subject");
   assert.equal(form.has("affectedLive"), false);
 });
 
-test("mobileNumber (Policy Holder Number) and adminMobileNumber are always sent, blank when absent", () => {
-  const noPhones: ClaimSubmissionInput = {
-    ...input,
-    member: { ...input.member, phone: null },
-    adminMobileNumber: "",
-  };
-  assert.equal(submissionForm(noPhones).get("mobileNumber"), "");
-  assert.equal(submissionForm(noPhones).get("adminMobileNumber"), "");
+test("mobileNumber (Policy Holder Number) is always sent, blank when absent", () => {
+  const noPhone: ClaimSubmissionInput = { ...input, member: { ...input.member, phone: null } };
+  assert.equal(submissionForm(noPhone).get("mobileNumber"), "");
   assert.equal(submissionForm(input).get("mobileNumber"), "0244000000");
-  assert.equal(submissionForm(input).get("adminMobileNumber"), "0277000000");
 });
 
 test("payeeName is always sent, blank when absent from paymentDetails entirely", () => {

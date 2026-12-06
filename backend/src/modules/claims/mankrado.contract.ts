@@ -48,32 +48,32 @@ export function submissionForm(input: ClaimSubmissionInput) {
     benefit: input.benefit,
     // Extras kept alongside the confirmed fields; see comment above.
     submissionReference: input.idempotencyKey,
+    memberName: input.member.fullName,
     // Confirmed key per Mankrado documentation: "staff" (displayed as "Policy Holder").
     staff: input.member.fullName,
     claimantType: input.claimantType,
-    // TEMPORARILY DISABLED (2026-12-06): isolating exactly the field set from a known-good
-    // Postman test to debug the "Staff name is required" error -- memberName, notes and
-    // administrator/adminMobileNumber were not part of that test. Restore once confirmed safe
-    // to send alongside the rest: memberName: input.member.fullName, notes: input.notes,
-    // administrator: input.administrator.
+    notes: input.notes,
   };
   Object.entries(fields).forEach(([key, value]) => append(key, value));
   // Confirmed via live testing (2026-12-06): Claims Portal displays this as "Policy Holder
   // Number" -- the member's own phone, not the claimant/contact phone.
   form.append("mobileNumber", input.member.phone ?? "");
-  // adminMobileNumber TEMPORARILY DISABLED -- see comment above.
-  Object.entries(input.claimantContact)
-    // primaryPhone TEMPORARILY DISABLED (2026-12-06) -- not part of the known-good test; see
-    // comment above.
-    .filter(([key]) => key !== "primaryPhone")
-    .forEach(([key, value]) => append(key === "fullName" ? "contactName" : key, value));
+  // Confirmed via live testing against the real Mankrado environment (2026-12-06): "Administrator
+  // is required"/"AdminMobileNumber is required" -- always sent, admin phone blank if none on
+  // file. (An earlier test that omitted these failed only because it was pointed at the wrong
+  // -- test, not live -- environment; unrelated to these fields.)
+  form.append("administrator", input.administrator ?? "");
+  form.append("adminMobileNumber", input.adminMobileNumber ?? "");
+  Object.entries(input.claimantContact).forEach(([key, value]) =>
+    append(key === "fullName" ? "contactName" : key, value),
+  );
   const isDeathOrTpd =
     input.claimType === "DEATH" || input.claimType === "TOTAL_PERMANENT_DISABILITY";
   const isCriticalIllness = input.claimType === "CRITICAL_ILLNESS";
   Object.entries(input.claimDetails).forEach(([key, value]) => {
     if (isDeathOrTpd && key === "relationship") {
       append("relationship", input.claimantType);
-      // relationshipDetail TEMPORARILY DISABLED -- see comment above.
+      append("relationshipDetail", value);
       return;
     }
     // illnessOther is handled separately below -- Claims Portal requires it present on every

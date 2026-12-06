@@ -119,6 +119,12 @@ test("mobileNumber (Policy Holder Number) and adminMobileNumber are always sent,
   assert.equal(submissionForm(input).get("adminMobileNumber"), "0277000000");
 });
 
+test("payeeName is always sent, blank when absent from paymentDetails entirely", () => {
+  const noPayee: ClaimSubmissionInput = { ...input, paymentDetails: {} };
+  assert.equal(submissionForm(noPayee).get("payeeName"), "");
+  assert.equal(submissionForm(input).get("payeeName"), "Test Member");
+});
+
 test("benefit is sent for every claim type when an estimate exists, and omitted when there isn't one", () => {
   assert.equal(submissionForm({ ...input, benefit: "500.00" }).get("benefit"), "500.00");
   assert.equal(submissionForm({ ...input, benefit: null }).has("benefit"), false);

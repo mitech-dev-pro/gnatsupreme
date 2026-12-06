@@ -85,7 +85,17 @@ export function submissionForm(input: ClaimSubmissionInput) {
       "illnessOther",
       typeof input.claimDetails.illnessOther === "string" ? input.claimDetails.illnessOther : "",
     );
-  Object.entries(input.paymentDetails).forEach(([key, value]) => append(key, value));
+  // Confirmed 2026-12-06: Mankrado requires payeeName present on every submission, even blank --
+  // the frontend's own payee-name input is currently disabled, so this key is otherwise always
+  // missing entirely (not just blank), which Mankrado's validator appears to misreport as an
+  // unrelated "Staff name is required" error rather than a payeeName error.
+  form.append(
+    "payeeName",
+    typeof input.paymentDetails.payeeName === "string" ? input.paymentDetails.payeeName : "",
+  );
+  Object.entries(input.paymentDetails)
+    .filter(([key]) => key !== "payeeName")
+    .forEach(([key, value]) => append(key, value));
   input.documents.forEach((doc) =>
     form.append(doc.field, new Blob([doc.bytes], { type: doc.mimeType }), doc.name),
   );

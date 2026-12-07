@@ -52,10 +52,11 @@ if (env.NODE_ENV === "production") {
 }
 
 app.use(helmet());
+const allowedOrigins = new Set([env.FRONTEND_ORIGIN, ...(env.FRONTEND_ORIGIN_ALIASES ?? [])]);
 app.use(
   cors({
     origin: (origin, callback) => {
-      callback(null, !origin || origin === env.FRONTEND_ORIGIN);
+      callback(null, !origin || allowedOrigins.has(origin));
     },
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],

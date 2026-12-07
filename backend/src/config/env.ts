@@ -2,7 +2,7 @@ import "dotenv/config";
 
 import { z } from "zod";
 
-const environmentSchema = z.object({
+export const environmentSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65_535).default(4000),
   DATABASE_URL: z
@@ -55,6 +55,26 @@ const environmentSchema = z.object({
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).optional(),
   LOG_FILE: z.string().trim().min(1).default("logs/app.log"),
   FRONTEND_ORIGIN: z.string().url(),
+  // Extra hostnames allowed to make credentialed API requests alongside FRONTEND_ORIGIN -- e.g. a
+  // second domain that serves the exact same frontend build. Comma-separated exact origins
+  // (scheme + host[:port], no path). FRONTEND_ORIGIN itself stays the single source of truth for
+  // building absolute links (password reset emails, etc.), so this never replaces it.
+  FRONTEND_ORIGIN_ALIASES: z.preprocess(
+    (value) => (value === "" || value === undefined ? undefined : value),
+    z
+      .string()
+      .transform((value) =>
+        value
+          .split(",")
+          .map((origin) => origin.trim())
+          .filter(Boolean),
+      )
+      .refine(
+        (origins) => origins.every((origin) => z.string().url().safeParse(origin).success),
+        "FRONTEND_ORIGIN_ALIASES must be a comma-separated list of valid origin URLs",
+      )
+      .optional(),
+  ),
   UPLOAD_DIR: z.string().trim().min(1).default("uploads"),
   MAX_UPLOAD_SIZE_MB: z.coerce.number().int().min(1).max(51).default(10),
   // Optional outside production: with it unset, the app runs background jobs (member/Report 20

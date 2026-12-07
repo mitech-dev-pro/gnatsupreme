@@ -32,6 +32,9 @@ export const reactivateSchema = z.object({
   note: z.string().trim().max(500).nullable().optional(),
 });
 
+// phone is deliberately NOT part of this schema -- a member's own phone number is applied
+// immediately via POST /member-portal/profile/phone, never gated behind staff approval like the
+// rest of these fields. See that route for why.
 export const memberDetailsChangeSchema = z
   .object({
     fullName: z.string().trim().min(2).max(120).optional(),
@@ -42,7 +45,6 @@ export const memberDetailsChangeSchema = z
       .regex(/^GHA-\d{9}-\d$/)
       .nullable()
       .optional(),
-    phone: z.string().trim().min(7).max(30).nullable().optional(),
     school: z.string().trim().min(2).max(160).optional(),
   })
   .refine((value) => Object.keys(value).length > 0, "Provide at least one proposed change");

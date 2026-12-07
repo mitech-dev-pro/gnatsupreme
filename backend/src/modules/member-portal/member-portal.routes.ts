@@ -204,6 +204,90 @@ memberPortalRouter.patch("/email", async (request, response) => {
   response.json({ success: true, data: { email } });
 });
 
+// A member's own phone number is applied immediately, never gated behind a staff-reviewed
+// MEMBER_DETAILS change request like fullName/ghanaCardId/school -- see
+// workflow.schemas.ts's memberDetailsChangeSchema for why. Otherwise mirrors PATCH /email exactly:
+// current-password confirmation, a friendly 409 on a duplicate, immediate apply.
+const updateMemberPhoneSchema = z.object({
+  phone: z.string().trim().min(7).max(30),
+  currentPassword: z.string().max(128).optional(),
+});
+
+memberPortalRouter.patch("/phone", async (request, response) => {
+  const parsed = updateMemberPhoneSchema.safeParse(request.body);
+  if (!parsed.success) {
+    response.status(400).json({
+      success: false,
+      message: parsed.error.issues[0]?.message ?? "Enter a valid phone number",
+      errors: parsed.error.issues.map((issue) => ({
+        field: issue.path.join("."),
+        message: issue.message,
+      })),
+    });
+    return;
+  }
+  const currentMember = member(response);
+  const existing = await prisma.member.findUnique({
+    where: { id: currentMember.id },
+    select: { id: true, phone: true, passwordHash: true },
+  });
+  if (!existing) {
+    response.status(404).json({ success: false, message: "Membership not found" });
+    return;
+  }
+  if (existing.passwordHash) {
+    const currentPassword = parsed.data.currentPassword ?? "";
+    if (!currentPassword || !(await verifyMemberPassword(existing.passwordHash, currentPassword))) {
+      response.status(400).json({
+        success: false,
+        message: "Your current password is incorrect",
+        errors: [{ field: "currentPassword", message: "Your current password is incorrect" }],
+      });
+      return;
+    }
+  }
+  const phone = parsed.data.phone;
+  if (existing.phone === phone) {
+    response.json({ success: true, data: { phone } });
+    return;
+  }
+  const duplicate = await prisma.member.findUnique({ where: { phone }, select: { id: true } });
+  if (duplicate && duplicate.id !== existing.id) {
+    response.status(409).json({
+      success: false,
+      message: "This phone number is already registered to another membership.",
+    });
+    return;
+  }
+  try {
+    // Unverified until confirmed again -- mirrors the existing MEMBER_DETAILS approval path's
+    // own phoneVerifiedAt reset in change-request.decision.ts.
+    await prisma.member.update({
+      where: { id: existing.id },
+      data: { phone, phoneVerifiedAt: null },
+    });
+  } catch (error) {
+    if ((error as { code?: string }).code === "P2002") {
+      response.status(409).json({
+        success: false,
+        message: "This phone number is already registered to another membership.",
+      });
+      return;
+    }
+    throw error;
+  }
+  await recordAudit({
+    request,
+    action: "MEMBER_PHONE_UPDATED",
+    entityType: "MEMBER",
+    entityId: existing.id,
+    description: `Member ${currentMember.controllerId} updated their phone number`,
+    beforeData: { phone: existing.phone },
+    afterData: { phone },
+  });
+  response.json({ success: true, data: { phone } });
+});
+
 memberPortalRouter.patch("/profile-completion/spouse-declaration", async (request, response) => {
   const parsed = z.object({ hasSpouse: z.literal(false) }).safeParse(request.body);
   if (!parsed.success) {

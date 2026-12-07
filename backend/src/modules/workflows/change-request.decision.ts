@@ -110,13 +110,7 @@ export async function applyChangeRequestDecision(
           const data = memberDetailsChangeSchema.parse(item.proposedData);
           const updatedMember = await transaction.member.update({
             where: { id: item.memberId },
-            data: {
-              ...data,
-              ...(Object.prototype.hasOwnProperty.call(data, "phone") &&
-              data.phone !== item.member.phone
-                ? { phoneVerifiedAt: null }
-                : {}),
-            },
+            data,
           });
           if (Object.prototype.hasOwnProperty.call(data, "ghanaCardId")) {
             linkChanges = await relinkSpousesForMember(

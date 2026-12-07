@@ -310,26 +310,30 @@ test("bulk review skips stale versions while committing the other decision", asy
   assert.equal(writes.mock.callCount(), 1);
 });
 
-test("approving a MEMBER_DETAILS change proposing a phone already in use gets a clean 409, not a raw Prisma error", async (t) => {
+test("approving a MEMBER_DETAILS change whose Ghana Card ID conflict only appears at the database (a pre-check race) gets a clean 409, not a raw Prisma error", async (t) => {
   mocks(t);
   stub(t, prisma.memberChangeRequest, "findFirst", async () => ({
     ...original,
     status: "PENDING",
-    proposedData: { phone: "0241234567" },
+    proposedData: { ghanaCardId: "GHA-123456789-0" },
     member: {
       fullName: "Member",
-      phone: "0241111111",
+      ghanaCardId: null,
       beneficiaries: [],
       districtId: 9,
       district: { regionId: 3 },
     },
   }));
+  // memberGhanaCardConflict's own pre-check finds nothing (simulating a concurrent insert that
+  // slipped in between the pre-check and this transaction) -- the generic P2002 fallback below is
+  // what actually catches it.
+  stub(t, prisma.member, "findFirst", async () => null);
   stub(t, prisma.memberChangeRequest, "updateMany", async () => ({ count: 1 }));
   stub(t, prisma.member, "update", async () => {
     throw new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
       code: "P2002",
       clientVersion: "test",
-      meta: { target: ["phone"] },
+      meta: { target: ["ghana_card_id"] },
     });
   });
   const layer = changeRequestRouter.stack.find((entry) => entry.route?.path === "/:id/review");
@@ -340,7 +344,7 @@ test("approving a MEMBER_DETAILS change proposing a phone already in use gets a 
       { ...response(), locals: { user: { id: 1, role: "SUPER_ADMIN" } } } as unknown as Response,
       () => {},
     ),
-    { statusCode: 409, message: /Phone number is already in use/i },
+    { statusCode: 409, message: /Ghana Card ID is already in use/i },
   );
 });
 

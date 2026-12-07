@@ -447,3 +447,92 @@ test("an admin password reset on a classic email-only admin is a plain reset, no
   assert.equal(res.code, 200);
   assert.equal(update.mock.callCount(), 1);
 });
+
+test("bulk-resetting pending-setup passwords applies the same password to every account, re-arming each one", async (t) => {
+  stubCache(t);
+  stub(t, prisma.user, "findMany", async () => [
+    {
+      id: 21,
+      fullName: "Phone Only",
+      role: "DISTRICT_ADMIN",
+      email: null,
+      phone: "0244000001",
+      regionIds: [],
+      districtIds: [4],
+    },
+    {
+      id: 22,
+      fullName: "Phone Plus Email",
+      role: "DISTRICT_ADMIN",
+      email: "pending@example.test",
+      phone: "0244000002",
+      regionIds: [],
+      districtIds: [4],
+    },
+  ]);
+  stub(t, prisma, "$transaction", async (callback: (tx: typeof prisma) => Promise<unknown>) =>
+    callback(prisma),
+  );
+  const updatedIds: number[] = [];
+  stub(
+    t,
+    prisma.user,
+    "update",
+    async (args: { where: { id: number }; data: Record<string, unknown> }) => {
+      updatedIds.push(args.where.id);
+      assert.equal(args.data.setupRequired, true);
+      assert.ok(args.data.setupArmedAt instanceof Date);
+      assert.equal(args.data.setupFailedAttempts, 0);
+      return undefined;
+    },
+  );
+  const deleteTokens = stub(t, prisma.userPasswordResetToken, "deleteMany", async () => ({
+    count: 1,
+  }));
+  stub(t, prisma.refreshToken, "updateMany", async () => ({ count: 1 }));
+  const audit = stub(t, prisma.auditLog, "create", async () => ({}));
+  const res = response("SUPER_ADMIN", 1);
+  await postHandler(userRouter, "/bulk/reset-pending-password")(
+    { body: { password: "Str0ng!NewPassw0rd" } },
+    res,
+  );
+  assert.equal(res.code, 200);
+  assert.deepEqual(updatedIds, [21, 22]);
+  // Only the second account (which has an email on file) triggers a token cleanup.
+  assert.equal(deleteTokens.mock.callCount(), 1);
+  assert.equal(audit.mock.callCount(), 2);
+  assert.match(message(res.body) ?? "", /2 of 2/);
+});
+
+test("bulk-resetting pending-setup passwords skips super administrators for a non-super actor", async (t) => {
+  stubCache(t);
+  stub(t, prisma.user, "findMany", async () => [
+    {
+      id: 31,
+      fullName: "Phone Admin",
+      role: "SUPER_ADMIN",
+      email: null,
+      phone: "0244000003",
+      regionIds: [],
+      districtIds: [],
+    },
+  ]);
+  const res = response("NATIONAL_ADMIN", 1);
+  await postHandler(userRouter, "/bulk/reset-pending-password")(
+    { body: { password: "Str0ng!NewPassw0rd" } },
+    res,
+  );
+  assert.equal(res.code, 200);
+  assert.match(message(res.body) ?? "", /No pending-setup accounts/);
+});
+
+test("bulk-resetting pending-setup passwords validates the password before touching any account", async (t) => {
+  const findMany = stub(t, prisma.user, "findMany", async () => []);
+  const res = response("SUPER_ADMIN", 1);
+  await postHandler(userRouter, "/bulk/reset-pending-password")(
+    { body: { password: "short" } },
+    res,
+  );
+  assert.equal(res.code, 400);
+  assert.equal(findMany.mock.callCount(), 0);
+});

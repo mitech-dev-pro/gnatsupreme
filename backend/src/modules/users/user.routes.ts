@@ -201,6 +201,50 @@ async function hashPassword(password: string) {
   });
 }
 
+// Shared by the single-user and bulk password-reset routes so their re-arm/clear-email/
+// revoke-sessions mechanics can never drift apart -- see applyChangeRequestDecision's comment in
+// change-request.decision.ts for why this matters for a single-vs-bulk pair of routes generally.
+async function resetUserPassword(
+  existing: { id: number; phone: string | null; email: string | null },
+  passwordHash: string,
+) {
+  // An admin resetting a phone-capable account's password is typically responding to an
+  // incident (wrong person got the SMS, lost access) -- re-arms setupRequired and clears
+  // whatever email is attached, cutting off that email as a login/reset path for whoever
+  // currently holds the account. Deliberately tied to "has a phone at all," not to how the
+  // account originated -- a classic admin who later gets a phone added inherits this too, by
+  // design, since the same insider-claiming risk now applies to them. A classic email-only
+  // admin (phone === null) is unaffected -- plain reset, as before.
+  const reArm = existing.phone !== null;
+  const clearingEmail = reArm && existing.email !== null;
+
+  await prisma.$transaction(async (tx) => {
+    await tx.user.update({
+      where: { id: existing.id },
+      data: {
+        passwordHash,
+        ...(reArm
+          ? {
+              setupRequired: true,
+              setupArmedAt: new Date(),
+              setupFailedAttempts: 0,
+            }
+          : {}),
+        ...(clearingEmail ? { email: null } : {}),
+      },
+    });
+    // Same reset-token leak as set-email/admin PATCH /users/:id -- a reset link already sent
+    // to the cleared address must stop working the instant the email is cleared.
+    if (clearingEmail) await invalidatePasswordResetTokens(tx, existing.id);
+    await tx.refreshToken.updateMany({
+      where: { userId: existing.id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  });
+  await invalidateStaffAuth(existing.id);
+  return { clearingEmail };
+}
+
 function safeUserSnapshot(user: {
   id: number;
   fullName: string;
@@ -586,40 +630,10 @@ userRouter.patch("/:id/password", async (request, response) => {
     return;
   }
 
-  // An admin resetting a phone-capable account's password is typically responding to an
-  // incident (wrong person got the SMS, lost access) -- re-arms setupRequired and clears
-  // whatever email is attached, cutting off that email as a login/reset path for whoever
-  // currently holds the account. Deliberately tied to "has a phone at all," not to how the
-  // account originated -- a classic admin who later gets a phone added inherits this too, by
-  // design, since the same insider-claiming risk now applies to them. A classic email-only
-  // admin (phone === null) is unaffected -- plain reset, as before.
-  const reArm = existing.phone !== null;
-  const clearingEmail = reArm && existing.email !== null;
-
-  await prisma.$transaction(async (tx) => {
-    await tx.user.update({
-      where: { id: existing.id },
-      data: {
-        passwordHash: await hashPassword(body.data.password),
-        ...(reArm
-          ? {
-              setupRequired: true,
-              setupArmedAt: new Date(),
-              setupFailedAttempts: 0,
-            }
-          : {}),
-        ...(clearingEmail ? { email: null } : {}),
-      },
-    });
-    // Same reset-token leak as set-email/admin PATCH /users/:id -- a reset link already sent
-    // to the cleared address must stop working the instant the email is cleared.
-    if (clearingEmail) await invalidatePasswordResetTokens(tx, existing.id);
-    await tx.refreshToken.updateMany({
-      where: { userId: existing.id, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-  });
-  await invalidateStaffAuth(existing.id);
+  const { clearingEmail } = await resetUserPassword(
+    existing,
+    await hashPassword(body.data.password),
+  );
   await recordAudit({
     request,
     actor: actor(response),
@@ -632,4 +646,67 @@ userRouter.patch("/:id/password", async (request, response) => {
     districtId: legacyScalar(existing.districtIds),
   });
   response.json({ success: true, message: "Password updated; existing sessions were revoked" });
+});
+
+// Resets every account currently awaiting first-time setup to the same admin-supplied password --
+// a deliberate trade-off for distributing one shared, announced password to many non-technical
+// staff at once rather than unique per-account temp passwords. Each account still goes through
+// exactly the same re-arm/clear-email/revoke-sessions mechanics as a single reset (resetUserPassword
+// above), so completing setup still forces a unique new password per account afterward.
+userRouter.post("/bulk/reset-pending-password", async (request, response) => {
+  const body = updateUserPasswordSchema.safeParse(request.body);
+  if (!body.success) return validationFailure(response, body.error);
+
+  const actorUser = actor(response);
+  const pending = await prisma.user.findMany({
+    where: { setupRequired: true },
+    select: {
+      id: true,
+      fullName: true,
+      role: true,
+      email: true,
+      phone: true,
+      regionIds: true,
+      districtIds: true,
+    },
+  });
+  const targets = pending.filter((user) => canManageRole(actorUser, user.role));
+  if (targets.length === 0) {
+    response.json({ success: true, message: "No pending-setup accounts to reset.", data: [] });
+    return;
+  }
+
+  const passwordHash = await hashPassword(body.data.password);
+  const results: { id: number; fullName: string; success: boolean; message?: string }[] = [];
+  for (const user of targets) {
+    try {
+      const { clearingEmail } = await resetUserPassword(user, passwordHash);
+      await recordAudit({
+        request,
+        actor: actorUser,
+        action: "USER_PASSWORD_RESET",
+        entityType: "USER",
+        entityId: user.id,
+        description: `Bulk-reset password and revoked sessions for ${user.fullName}`,
+        beforeData: clearingEmail ? { email: user.email } : undefined,
+        afterData: clearingEmail ? { email: null, bulk: true } : { bulk: true },
+        regionId: legacyScalar(user.regionIds),
+        districtId: legacyScalar(user.districtIds),
+      });
+      results.push({ id: user.id, fullName: user.fullName, success: true });
+    } catch {
+      results.push({
+        id: user.id,
+        fullName: user.fullName,
+        success: false,
+        message: "Could not reset this account's password",
+      });
+    }
+  }
+  const succeeded = results.filter((r) => r.success).length;
+  response.json({
+    success: true,
+    message: `Password updated for ${succeeded} of ${targets.length} pending-setup account(s); existing sessions were revoked.`,
+    data: results,
+  });
 });

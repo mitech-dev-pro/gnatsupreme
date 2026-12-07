@@ -61,6 +61,10 @@ export function StaffAccountsTab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
   const [passwordTarget, setPasswordTarget] = useState<StaffUser | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [success, setSuccess] = useState("");
+  const [showBulkReset, setShowBulkReset] = useState(false);
+  const [bulkResetPassword, setBulkResetPassword] = useState("");
+  const [bulkResetBusy, setBulkResetBusy] = useState(false);
+  const [bulkResetError, setBulkResetError] = useState("");
 
   const [actionError, setActionError] = useState("");
   const [discarding, setDiscarding] = useState(false);
@@ -243,6 +247,30 @@ export function StaffAccountsTab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
     }
   };
 
+  const bulkResetPendingPasswords = async () => {
+    if (!bulkResetPassword) return;
+    if (actionLock.current) return;
+    actionLock.current = true;
+    setBulkResetBusy(true);
+    setBulkResetError("");
+    try {
+      const res = await api.post("/users/bulk/reset-pending-password", {
+        password: bulkResetPassword,
+      });
+      setShowBulkReset(false);
+      setBulkResetPassword("");
+      setSuccess(res.data.message as string);
+      await load();
+    } catch (err: unknown) {
+      setBulkResetError(
+        getApiError(err)?.message || "Unable to reset pending-setup accounts' passwords.",
+      );
+    } finally {
+      actionLock.current = false;
+      setBulkResetBusy(false);
+    }
+  };
+
   const roleFields = (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <div>
@@ -418,6 +446,17 @@ export function StaffAccountsTab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
         >
           Add Staff Account
         </Button>
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setBulkResetError("");
+            setBulkResetPassword("");
+            setSuccess("");
+            setShowBulkReset(true);
+          }}
+        >
+          Reset all pending setups
+        </Button>
       </div>
 
       {error && <Alert tone="error">{error}</Alert>}
@@ -493,6 +532,62 @@ export function StaffAccountsTab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
                   onClick={() => {
                     setPasswordTarget(null);
                     setNewPassword("");
+                  }}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </fieldset>
+          </form>
+        </Dialog>
+      )}
+      {showBulkReset && (
+        <Dialog
+          title="Reset all pending setups to the same password"
+          description="Applies to every staff account that hasn't yet completed first-time setup."
+          busy={bulkResetBusy}
+          onClose={() => {
+            setShowBulkReset(false);
+            setBulkResetPassword("");
+          }}
+        >
+          <p className="mb-4 text-sm text-text-muted">
+            Every account still awaiting first-time setup gets this same password. Each account
+            still has to pick its own new password to finish setup, and existing sessions on those
+            accounts are revoked. Share the password through an approved secure channel.
+          </p>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void bulkResetPendingPasswords();
+            }}
+          >
+            <fieldset disabled={bulkResetBusy} className="min-w-0 space-y-4">
+              <InputField
+                label="Shared temporary password"
+                type="password"
+                value={bulkResetPassword}
+                onChange={(event) => setBulkResetPassword(event.target.value)}
+                required
+                minLength={8}
+                hint="At least 8 characters with mixed case, a number, and a symbol."
+                autoComplete="new-password"
+              />
+              {bulkResetError && <Alert tone="error">{bulkResetError}</Alert>}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="submit"
+                  disabled={!bulkResetPassword}
+                  loading={bulkResetBusy}
+                  loadingLabel="Updating…"
+                >
+                  Reset all pending setups
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setShowBulkReset(false);
+                    setBulkResetPassword("");
                   }}
                 >
                   Cancel

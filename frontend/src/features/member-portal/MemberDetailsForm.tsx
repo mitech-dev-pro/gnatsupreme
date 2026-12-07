@@ -16,7 +16,6 @@ export function MemberDetailsForm({
   const initialGhanaCardId = profile.ghanaCardId ?? GHANA_CARD_ID_PREFIX;
   const [fullName, setFullName] = useState(profile.fullName);
   const [ghanaCardId, setGhanaCardId] = useState(initialGhanaCardId);
-  const [phone, setPhone] = useState(profile.phone ?? "");
   const [school, setSchool] = useState(profile.school);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -25,7 +24,6 @@ export function MemberDetailsForm({
   const changed =
     fullName.trim() !== profile.fullName ||
     ghanaCardId.trim() !== initialGhanaCardId ||
-    phone.trim() !== (profile.phone ?? "") ||
     school.trim() !== profile.school;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -34,7 +32,6 @@ export function MemberDetailsForm({
     if (fullName.trim() !== profile.fullName) proposedData.fullName = fullName.trim();
     if (ghanaCardId.trim() !== initialGhanaCardId)
       proposedData.ghanaCardId = ghanaCardIdOrNull(ghanaCardId.trim());
-    if (phone.trim() !== (profile.phone ?? "")) proposedData.phone = phone.trim() || null;
     if (school.trim() !== profile.school) proposedData.school = school.trim();
     setBusy(true);
     setError("");
@@ -84,18 +81,6 @@ export function MemberDetailsForm({
             value={ghanaCardId}
             onChange={(event) => setGhanaCardId(applyGhanaCardIdChange(event))}
             placeholder="GHA-000000000-0"
-            className={inputClasses}
-          />
-        </div>
-        <div>
-          <label htmlFor="member-profile-phone" className={labelClasses}>
-            Phone number
-          </label>
-          <input
-            id="member-profile-phone"
-            type="tel"
-            value={phone}
-            onChange={(event) => setPhone(event.target.value)}
             className={inputClasses}
           />
         </div>

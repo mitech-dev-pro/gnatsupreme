@@ -13,6 +13,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { BeneficiaryForm } from "./BeneficiaryForm";
 import { MemberDetailsForm } from "./MemberDetailsForm";
 import { MemberEmailForm } from "./MemberEmailForm";
+import { MemberPhoneForm } from "./MemberPhoneForm";
 import {
   type Beneficiary,
   BENEFIT_LABELS,
@@ -39,6 +40,8 @@ export default function MemberHome({ section = "profile" }: { section?: MemberPo
   const [changingPassword, setChangingPassword] = useState(false);
   const [editingEmail, setEditingEmail] = useState(false);
   const [emailSaved, setEmailSaved] = useState(false);
+  const [editingPhone, setEditingPhone] = useState(false);
+  const [phoneSaved, setPhoneSaved] = useState(false);
   const [editingSpouse, setEditingSpouse] = useState(false);
   const [addingBeneficiary, setAddingBeneficiary] = useState(false);
   const [editingBeneficiaryId, setEditingBeneficiaryId] = useState<number | null>(null);
@@ -490,20 +493,45 @@ export default function MemberHome({ section = "profile" }: { section?: MemberPo
                       {[
                         ["Full legal name", profile.fullName],
                         ["Ghana Card ID", profile.ghanaCardId ?? "Not provided"],
-                        ["Phone number", profile.phone ?? "Not provided"],
                       ].map(([label, value]) => (
                         <div key={label} className="grid gap-1 py-3 sm:grid-cols-[150px_1fr]">
                           <dt className="text-[11.5px] text-text-muted">{label}</dt>
                           <dd className="wrap-wrap-break-word text-[12.5px] font-semibold text-ink">
                             {value}
-                            {label === "Phone number" && profile.phoneVerifiedAt && (
-                              <span className="ml-2 rounded-full bg-success-soft px-2 py-0.5 text-[9px] font-bold text-success">
-                                Verified
-                              </span>
-                            )}
                           </dd>
                         </div>
                       ))}
+                      <div className="grid gap-1 py-3 sm:grid-cols-[150px_1fr]">
+                        <dt className="text-[11.5px] text-text-muted">Phone number</dt>
+                        <dd className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] font-semibold text-ink">
+                          <span className="wrap-anywhere">{profile.phone ?? "Not provided"}</span>
+                          {profile.phoneVerifiedAt && (
+                            <span className="rounded-full bg-success-soft px-2 py-0.5 text-[9px] font-bold text-success">
+                              Verified
+                            </span>
+                          )}
+                          {!editingPhone && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPhoneSaved(false);
+                                setEditingPhone(true);
+                              }}
+                              className="text-xs font-bold text-action-primary underline-offset-2 hover:underline"
+                            >
+                              {profile.phone ? "Change" : "Add phone"}
+                            </button>
+                          )}
+                          {phoneSaved && !editingPhone && (
+                            <span
+                              role="status"
+                              className="rounded-full bg-success-soft px-2 py-0.5 text-[9px] font-bold text-success"
+                            >
+                              Updated
+                            </span>
+                          )}
+                        </dd>
+                      </div>
                       <div className="grid gap-1 py-3 sm:grid-cols-[150px_1fr]">
                         <dt className="text-[11.5px] text-text-muted">Email address</dt>
                         <dd className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] font-semibold text-ink">
@@ -532,7 +560,7 @@ export default function MemberHome({ section = "profile" }: { section?: MemberPo
                       </div>
                     </dl>
                     <p className="mt-1 text-[10.5px] text-text-muted">
-                      Your email updates right away and does not need approval.
+                      Your phone number and email update right away and do not need approval.
                     </p>
                   </div>
                   <div className="px-5 py-5 sm:px-6">
@@ -567,6 +595,18 @@ export default function MemberHome({ section = "profile" }: { section?: MemberPo
                     onSaved={(email) => {
                       setProfile((current) => (current ? { ...current, email } : current));
                       setEmailSaved(true);
+                    }}
+                  />
+                )}
+                {editingPhone && (
+                  <MemberPhoneForm
+                    currentPhone={profile.phone}
+                    onClose={() => setEditingPhone(false)}
+                    onSaved={(phone) => {
+                      setProfile((current) =>
+                        current ? { ...current, phone, phoneVerifiedAt: null } : current,
+                      );
+                      setPhoneSaved(true);
                     }}
                   />
                 )}

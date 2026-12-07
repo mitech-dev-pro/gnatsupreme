@@ -760,14 +760,29 @@ export default function MemberDetail() {
                     Also declared as a spouse
                   </p>
                   {member.linkedAsSpouseOf.map((entry) => (
-                    <p key={entry.id} className="text-[12.5px]">
+                    <p key={entry.id} className="flex flex-wrap items-center gap-2 text-[12.5px]">
                       <Link
                         to={`/members/${entry.member.id}`}
                         className="font-semibold text-action-primary hover:underline"
                       >
                         {entry.member.fullName} ({entry.member.controllerId}) →
-                      </Link>{" "}
+                      </Link>
                       <span className="text-text-muted">recorded this member as their spouse</span>
+                      <StatusBadge
+                        tone={
+                          entry.linkConfirmation === "CONFIRMED"
+                            ? "success"
+                            : entry.linkConfirmation === "DECLINED"
+                              ? "danger"
+                              : "warning"
+                        }
+                      >
+                        {entry.linkConfirmation === "CONFIRMED"
+                          ? "Confirmed"
+                          : entry.linkConfirmation === "DECLINED"
+                            ? "Declined"
+                            : "Awaiting response"}
+                      </StatusBadge>
                     </p>
                   ))}
                 </div>

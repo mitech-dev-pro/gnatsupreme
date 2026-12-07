@@ -48,6 +48,9 @@ export type MemberDetailData = {
   linkedAsSpouseOf: {
     id: number;
     fullName: string;
+    // null until the declared member (this member) responds -- see
+    // POST /member-portal/spouse-link/:spouseId/confirm.
+    linkConfirmation: "CONFIRMED" | "DECLINED" | null;
     member: { id: number; controllerId: string; fullName: string };
   }[];
   beneficiaries: Beneficiary[];

@@ -46,3 +46,10 @@ test("quickAdd does not bypass the base field requirements (controllerId, fullNa
   const result = createMemberSchema.safeParse({ quickAdd: true, beneficiaries: [] });
   assert.equal(result.success, false);
 });
+
+test("beneficiaries defaults to [] when omitted entirely -- the frontend's quick-add form never sends it", () => {
+  const { beneficiaries: _beneficiaries, ...withoutBeneficiaries } = base;
+  const result = createMemberSchema.safeParse({ ...withoutBeneficiaries, quickAdd: true });
+  assert.equal(result.success, true);
+  if (result.success) assert.deepEqual(result.data.beneficiaries, []);
+});

@@ -101,8 +101,9 @@ export const createMemberSchema = z
     ...memberFields,
     spouse: spouseSchema.nullable().optional(),
     // Non-teaching staff aren't required to have a beneficiary on file -- see the superRefine
-    // below, which enforces the min(1) only for TEACHING.
-    beneficiaries: z.array(beneficiarySchema).max(10),
+    // below, which enforces the min(1) only for TEACHING. Defaults to [] since quickAdd never
+    // sends this field at all (it's one of the things deliberately deferred to later).
+    beneficiaries: z.array(beneficiarySchema).max(10).default([]),
     // Staff "quick add": skips the gender/district/beneficiary/place-of-work requirements below,
     // so a member can be enrolled from only what's realistically on hand up front -- the same
     // fields a Report 20 row carries (controllerId, fullName, school, district, Ghana Card ID).

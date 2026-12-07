@@ -78,6 +78,18 @@ memberPortalRouter.get("/profile", async (_request, response) => {
           select: { id: true, name: true, region: { select: { id: true, name: true } } },
         },
         spouse: { select: { id: true, fullName: true, ghanaCardId: true } },
+        // The reciprocal side of spouse above -- a Spouse row ELSEWHERE (someone else's own
+        // declaration) whose Ghana Card ID matched this member's own card. The member must
+        // explicitly confirm or decline it (see POST /spouse-link/:spouseId/confirm below) before
+        // it becomes a real, two-sided relationship -- see that route's own comment for why.
+        linkedAsSpouseOf: {
+          where: { linkConfirmation: null },
+          select: {
+            id: true,
+            fullName: true,
+            member: { select: { id: true, controllerId: true, fullName: true } },
+          },
+        },
         beneficiaries: { orderBy: { id: "asc" } },
       },
     }),
@@ -98,6 +110,110 @@ memberPortalRouter.get("/profile", async (_request, response) => {
     });
   }
   response.json({ success: true, data: { member: profile, benefitPlan, profileCompletion } });
+});
+
+const spouseLinkParamsSchema = z.object({ spouseId: z.coerce.number().int().positive() });
+const spouseLinkConfirmSchema = z.object({ accept: z.boolean() });
+
+// A link established by relinkSpousesForMember/reconcileSpouseLink only means someone ELSE
+// declared this member as their spouse -- it is one-sided until the declared member themselves
+// confirms it here. Accepting creates a real, mirrored Spouse row under this member's own record
+// (pointing back at the declarer), so the relationship actually works both ways -- e.g. so this
+// member can file a SPOUSE claim naming the declarer, not just the other way around. Declining
+// leaves the declarer's own row untouched (it's their data, and may simply be a stale/incorrect
+// entry) but marks it so it stops prompting this member again.
+memberPortalRouter.post("/spouse-link/:spouseId/confirm", async (request, response) => {
+  const params = spouseLinkParamsSchema.safeParse(request.params);
+  const body = spouseLinkConfirmSchema.safeParse(request.body);
+  if (!params.success || !body.success) {
+    response.status(400).json({ success: false, message: "Invalid request" });
+    return;
+  }
+  const currentMember = member(response);
+  const link = await prisma.spouse.findFirst({
+    where: { id: params.data.spouseId, linkedMemberId: currentMember.id },
+    select: {
+      id: true,
+      member: { select: { id: true, controllerId: true, fullName: true, ghanaCardId: true } },
+    },
+  });
+  if (!link) {
+    response.status(404).json({ success: false, message: "Nothing to confirm here." });
+    return;
+  }
+
+  if (!body.data.accept) {
+    await prisma.spouse.update({
+      where: { id: link.id },
+      data: { linkConfirmation: "DECLINED" },
+    });
+    await recordAudit({
+      request,
+      action: "MEMBER_SPOUSE_LINK_DECLINED",
+      entityType: "MEMBER",
+      entityId: currentMember.id,
+      description: `Member ${currentMember.controllerId} said they are not ${link.member.fullName}'s spouse`,
+      afterData: { spouseId: link.id, declaredById: link.member.id },
+    });
+    response.json({ success: true, data: { accepted: false } });
+    return;
+  }
+
+  const existing = await prisma.member.findUnique({
+    where: { id: currentMember.id },
+    select: { spouse: { select: { id: true } } },
+  });
+  if (existing?.spouse) {
+    response.status(409).json({
+      success: false,
+      message: "You already have a spouse on record. Remove it before confirming this one.",
+    });
+    return;
+  }
+
+  try {
+    await prisma.$transaction(async (transaction) => {
+      // CONFIRMED immediately, not left pending -- the declarer already consented by declaring
+      // this relationship first; this mirrored row just completes the other half of the same,
+      // already-settled fact. Leaving it null would otherwise prompt the declarer to "confirm"
+      // their own declaration right back.
+      await transaction.spouse.create({
+        data: {
+          memberId: currentMember.id,
+          fullName: link.member.fullName,
+          ghanaCardId: link.member.ghanaCardId,
+          linkedMemberId: link.member.id,
+          linkConfirmation: "CONFIRMED",
+        },
+      });
+      await transaction.member.update({
+        where: { id: currentMember.id },
+        data: { spouseDeclarationStatus: "HAS_SPOUSE" },
+      });
+      await transaction.spouse.update({
+        where: { id: link.id },
+        data: { linkConfirmation: "CONFIRMED" },
+      });
+    });
+  } catch (error) {
+    if ((error as { code?: string }).code === "P2002") {
+      response.status(409).json({
+        success: false,
+        message: "This Ghana Card ID is already registered to another spouse.",
+      });
+      return;
+    }
+    throw error;
+  }
+  await recordAudit({
+    request,
+    action: "MEMBER_SPOUSE_LINK_CONFIRMED",
+    entityType: "MEMBER",
+    entityId: currentMember.id,
+    description: `Member ${currentMember.controllerId} confirmed ${link.member.fullName} as their spouse`,
+    afterData: { spouseId: link.id, declaredById: link.member.id },
+  });
+  response.json({ success: true, data: { accepted: true } });
 });
 
 memberPortalRouter.patch("/profile-completion/dismiss", async (request, response) => {

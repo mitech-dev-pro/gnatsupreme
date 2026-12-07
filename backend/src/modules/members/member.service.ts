@@ -19,6 +19,19 @@ export const memberInclude = {
       linkedMember: { select: { id: true, controllerId: true, fullName: true } },
     },
   },
+  // The reciprocal side of spouse.linkedMember above -- every Spouse row ELSEWHERE whose Ghana
+  // Card ID matched this member's own card (see reconcileSpouseLink/relinkSpousesForMember).
+  // Without this, an independently-enrolled member whose card is declared as someone else's
+  // spouse has no way to see that relationship by looking at their own record -- only the other
+  // side (that Spouse row's owner) could see it.
+  linkedAsSpouseOf: {
+    select: {
+      id: true,
+      fullName: true,
+      linkConfirmation: true,
+      member: { select: { id: true, controllerId: true, fullName: true } },
+    },
+  },
   beneficiaries: {
     orderBy: { id: "asc" as const },
     select: {
@@ -152,7 +165,12 @@ export async function reconcileSpouseLink(
     : null;
   const after = match?.id ?? null;
   if (spouse.linkedMemberId === after) return null;
-  await db.spouse.update({ where: { id: spouseId }, data: { linkedMemberId: after } });
+  // Reset: a changed linkedMemberId means a different member now has something new to confirm,
+  // so any prior CONFIRMED/DECLINED response no longer applies.
+  await db.spouse.update({
+    where: { id: spouseId },
+    data: { linkedMemberId: after, linkConfirmation: null },
+  });
   return {
     spouseId,
     spouseFullName: spouse.fullName,
@@ -193,7 +211,10 @@ export async function relinkSpousesForMember(
     select: { id: true, fullName: true, linkedMemberId: true, memberId: true },
   });
   for (const spouse of stale) {
-    await db.spouse.update({ where: { id: spouse.id }, data: { linkedMemberId: null } });
+    await db.spouse.update({
+      where: { id: spouse.id },
+      data: { linkedMemberId: null, linkConfirmation: null },
+    });
     changes.push({
       spouseId: spouse.id,
       spouseFullName: spouse.fullName,
@@ -209,7 +230,10 @@ export async function relinkSpousesForMember(
       select: { id: true, fullName: true, linkedMemberId: true, memberId: true },
     });
     if (match && match.linkedMemberId !== memberId) {
-      await db.spouse.update({ where: { id: match.id }, data: { linkedMemberId: memberId } });
+      await db.spouse.update({
+        where: { id: match.id },
+        data: { linkedMemberId: memberId, linkConfirmation: null },
+      });
       changes.push({
         spouseId: match.id,
         spouseFullName: match.fullName,

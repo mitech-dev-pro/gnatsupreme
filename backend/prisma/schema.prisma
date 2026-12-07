@@ -214,6 +214,15 @@ enum SpouseDeclarationStatus {
   @@map("spouse_declaration_status")
 }
 
+// Null means a link exists (linkedMemberId is set) but the linked member hasn't responded yet --
+// see Spouse.linkConfirmation.
+enum SpouseLinkConfirmation {
+  CONFIRMED
+  DECLINED
+
+  @@map("spouse_link_confirmation")
+}
+
 enum NotificationChannel {
   IN_APP
   SMS
@@ -428,12 +437,12 @@ model Member {
 }
 
 model Spouse {
-  id             Int          @id @default(autoincrement())
-  memberId       Int          @unique @map("member_id")
-  member         Member       @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  fullName       String       @map("full_name")
-  dateOfBirth    DateTime?    @map("date_of_birth") @db.Date
-  ghanaCardId    String?      @unique @map("ghana_card_id")
+  id               Int                     @id @default(autoincrement())
+  memberId         Int                     @unique @map("member_id")
+  member           Member                  @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  fullName         String                  @map("full_name")
+  dateOfBirth      DateTime?               @map("date_of_birth") @db.Date
+  ghanaCardId      String?                 @unique @map("ghana_card_id")
   // Set when this spouse's Ghana Card ID matches an independently-enrolled Member -- i.e. this
   // person is themselves a GNAT member, not just a dependent. Drives activeBenefit() paying the
   // full member rate instead of the spousal rate for a SPOUSE claim. Reconciled by
@@ -441,11 +450,16 @@ model Spouse {
   // onDelete: SetNull, not Cascade or Restrict: this is an informational cross-reference, not an
   // ownership relation, so deleting the linked Member must never cascade-delete or block deleting
   // this Spouse row.
-  linkedMemberId Int?         @map("linked_member_id")
-  linkedMember   Member?      @relation("SpouseLinkedMember", fields: [linkedMemberId], references: [id], onDelete: SetNull)
-  files          StoredFile[]
-  createdAt      DateTime     @default(now()) @map("created_at")
-  updatedAt      DateTime     @updatedAt @map("updated_at")
+  linkedMemberId   Int?                    @map("linked_member_id")
+  linkedMember     Member?                 @relation("SpouseLinkedMember", fields: [linkedMemberId], references: [id], onDelete: SetNull)
+  // The linked member's own response to being declared someone's spouse -- null while
+  // linkedMemberId is set but unconfirmed, and always reset to null whenever linkedMemberId
+  // itself changes (a different member now has something new to confirm). See
+  // member-portal.routes.ts's POST /spouse-link/:spouseId/confirm.
+  linkConfirmation SpouseLinkConfirmation? @map("link_confirmation")
+  files            StoredFile[]
+  createdAt        DateTime                @default(now()) @map("created_at")
+  updatedAt        DateTime                @updatedAt @map("updated_at")
 
   @@index([linkedMemberId])
   @@map("spouses")

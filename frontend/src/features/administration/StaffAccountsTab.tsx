@@ -426,37 +426,40 @@ export function StaffAccountsTab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
             ]}
           />
         </div>
-        <Button
-          variant="primary"
-          onClick={() => {
-            setShowCreate(true);
-            setDiscarding(false);
-            initialForm.current = JSON.stringify({
-              fullName: "",
-              email: "",
-              role: "DISTRICT_ADMIN",
-              regionIds: [],
-              districtIds: [],
-              password: "",
-            });
-            setEditingId(null);
-            resetForm();
-            setFormError("");
-          }}
-        >
-          Add Staff Account
-        </Button>
-        <Button
-          variant="secondary"
-          onClick={() => {
-            setBulkResetError("");
-            setBulkResetPassword("");
-            setSuccess("");
-            setShowBulkReset(true);
-          }}
-        >
-          Reset all pending setups
-        </Button>
+        <div className="">
+          <Button
+            className="mr-5"
+            variant="secondary"
+            onClick={() => {
+              setBulkResetError("");
+              setBulkResetPassword("");
+              setSuccess("");
+              setShowBulkReset(true);
+            }}
+          >
+            Reset all pending setups
+          </Button>
+          <Button
+            variant="primary"
+            onClick={() => {
+              setShowCreate(true);
+              setDiscarding(false);
+              initialForm.current = JSON.stringify({
+                fullName: "",
+                email: "",
+                role: "DISTRICT_ADMIN",
+                regionIds: [],
+                districtIds: [],
+                password: "",
+              });
+              setEditingId(null);
+              resetForm();
+              setFormError("");
+            }}
+          >
+            Add Staff Account
+          </Button>
+        </div>
       </div>
 
       {error && <Alert tone="error">{error}</Alert>}

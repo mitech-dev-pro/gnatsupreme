@@ -161,8 +161,31 @@ memberPortalRouter.post("/spouse-link/:spouseId/confirm", async (request, respon
 
   const existing = await prisma.member.findUnique({
     where: { id: currentMember.id },
-    select: { spouse: { select: { id: true } } },
+    select: { spouse: { select: { id: true, linkedMemberId: true } } },
   });
+  // Mutual declaration: both sides independently declared each other before either confirmed --
+  // this member's own existing spouse row already points at the declarer, so there's nothing to
+  // merge or overwrite. Just settle both rows as confirmed instead of blocking on "already have a
+  // spouse," which would otherwise make this case permanently unconfirmable for either side.
+  if (existing?.spouse && existing.spouse.linkedMemberId === link.member.id) {
+    await prisma.$transaction([
+      prisma.spouse.update({
+        where: { id: existing.spouse.id },
+        data: { linkConfirmation: "CONFIRMED" },
+      }),
+      prisma.spouse.update({ where: { id: link.id }, data: { linkConfirmation: "CONFIRMED" } }),
+    ]);
+    await recordAudit({
+      request,
+      action: "MEMBER_SPOUSE_LINK_CONFIRMED",
+      entityType: "MEMBER",
+      entityId: currentMember.id,
+      description: `Member ${currentMember.controllerId} confirmed a mutual spouse declaration with ${link.member.fullName}`,
+      afterData: { spouseId: link.id, declaredById: link.member.id, mutual: true },
+    });
+    response.json({ success: true, data: { accepted: true } });
+    return;
+  }
   if (existing?.spouse) {
     response.status(409).json({
       success: false,

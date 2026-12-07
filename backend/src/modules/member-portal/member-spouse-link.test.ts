@@ -96,7 +96,7 @@ test("accepting is rejected when the member already has a spouse on record", asy
       ghanaCardId: "GHA-012345678-9",
     },
   }));
-  stub(t, prisma.member, "findUnique", async () => ({ spouse: { id: 99 } }));
+  stub(t, prisma.member, "findUnique", async () => ({ spouse: { id: 99, linkedMemberId: 555 } }));
   const writes = stubWrites(t);
 
   const res = response();
@@ -104,6 +104,43 @@ test("accepting is rejected when the member already has a spouse on record", asy
 
   assert.equal(res.code, 409);
   assert.equal(writes.create.mock.callCount(), 0);
+});
+
+test("a mutual declaration (both sides already named each other) is settled by confirming both rows, not blocked", async (t) => {
+  stub(t, prisma.spouse, "findFirst", async () => ({
+    id: 13,
+    member: {
+      id: 20,
+      controllerId: "GLORIA1",
+      fullName: "Gloria Adubea",
+      ghanaCardId: "GHA-012345678-9",
+    },
+  }));
+  // This member's OWN existing spouse row already points at the same declarer (id 20) --
+  // confirmed via linkedMemberId, not by comparing names (which may differ/typo between sides).
+  stub(t, prisma.member, "findUnique", async () => ({ spouse: { id: 99, linkedMemberId: 20 } }));
+  stub(t, prisma, "$transaction", async (queries: unknown[]) => Promise.all(queries));
+  const updateSpouse = stub(t, prisma.spouse, "update", async (args: unknown) => args);
+  const create = stub(t, prisma.spouse, "create", async () =>
+    assert.fail("a mutual declaration must not create a new row"),
+  );
+  const audit = stub(t, prisma.auditLog, "create", async (args: unknown) => args);
+
+  const res = response();
+  await confirm(request({ spouseId: "13" }, { accept: true }), res);
+
+  assert.equal(res.code, 200);
+  assert.deepEqual(res.body, { success: true, data: { accepted: true } });
+  assert.equal(create.mock.callCount(), 0);
+  assert.deepEqual(updateSpouse.mock.calls[0]?.arguments[0], {
+    where: { id: 99 },
+    data: { linkConfirmation: "CONFIRMED" },
+  });
+  assert.deepEqual(updateSpouse.mock.calls[1]?.arguments[0], {
+    where: { id: 13 },
+    data: { linkConfirmation: "CONFIRMED" },
+  });
+  assert.equal(audit.mock.callCount(), 1);
 });
 
 test("declining marks the original row declined and never touches this member's own record", async (t) => {

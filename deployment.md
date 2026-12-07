@@ -291,7 +291,11 @@ upstream gnatsupreme_api {
 server {
     listen 80;
     listen [::]:80;
-    server_name fapem.milifeghana.com;
+    # gnatsupreme.com serves the exact same app as a second hostname -- same server block, same
+    # cert (see the certbot -d flags below), same FRONTEND_ORIGIN_ALIASES entry in the backend env
+    # (see backend/.env.production.example) so credentialed API requests from this hostname aren't
+    # rejected by CORS.
+    server_name fapem.milifeghana.com gnatsupreme.com;
 
     client_max_body_size 10m;
 
@@ -348,7 +352,7 @@ Obtain a TLS certificate for the hostname via Let's Encrypt (or your organizatio
 
 ```bash
 sudo apt install -y certbot python3-certbot-nginx
-sudo certbot --nginx -d fapem.milifeghana.com
+sudo certbot --nginx -d fapem.milifeghana.com -d gnatsupreme.com
 ```
 
 Certbot rewrites the Nginx config to add the 443 server block and (normally) a redirect from the port-80 block. **Verify the redirect actually landed** — `sudo nginx -T | grep -A3 "listen 80"` should show a `return 301 https://$host$request_uri;` (or equivalent) in the port-80 server block; if it doesn't (certbot occasionally leaves the HTTP block unredirected depending on the installed version/flags), add it yourself:
@@ -357,14 +361,14 @@ Certbot rewrites the Nginx config to add the 443 server block and (normally) a r
 server {
     listen 80;
     listen [::]:80;
-    server_name fapem.milifeghana.com;
+    server_name fapem.milifeghana.com gnatsupreme.com;
     return 301 https://$host$request_uri;
 }
 ```
 
 Also confirm the renewal timer is active (`systemctl status certbot.timer`).
 
-Set `FRONTEND_ORIGIN` in the backend env file to the exact HTTPS origin (`https://fapem.milifeghana.com`) — the app uses credentialed cookies, so this cannot be `*`.
+Set `FRONTEND_ORIGIN` in the backend env file to the exact HTTPS origin (`https://fapem.milifeghana.com`) — the app uses credentialed cookies, so this cannot be `*`. Since gnatsupreme.com serves the same app, also set `FRONTEND_ORIGIN_ALIASES=https://gnatsupreme.com` — without it, any credentialed non-GET request made while the page is loaded from gnatsupreme.com (not fapem.milifeghana.com) gets rejected by CORS.
 
 ### 6a. Security headers
 
@@ -404,7 +408,7 @@ Include it in the 443 server block that certbot created. **Nginx's `add_header` 
 ```nginx
 server {
     listen 443 ssl;
-    server_name fapem.milifeghana.com;
+    server_name fapem.milifeghana.com gnatsupreme.com;
     # ... certbot's ssl_certificate / ssl_certificate_key / include options-ssl-nginx.conf ...
 
     include snippets/security-headers.conf;
@@ -458,6 +462,23 @@ sudo systemctl reload nginx
 ```
 
 Re-run the Observatory scan afterward to confirm the CSP doesn't break anything in practice (Google Fonts failing to load, or the API becoming unreachable, would show up immediately as a visibly broken page -- check the browser console for CSP violation reports, which name the exact blocked resource and directive).
+
+**Verify**, for each hostname (`fapem.milifeghana.com` and `gnatsupreme.com`):
+
+```bash
+curl -sI https://fapem.milifeghana.com/ | grep -iE "strict-transport|x-frame|x-content-type|content-security|referrer-policy"
+curl -sI http://fapem.milifeghana.com/   # expect 301, not 200 -- confirms the port-80 redirect
+curl -sI https://gnatsupreme.com/ | grep -iE "strict-transport|x-frame|x-content-type|content-security|referrer-policy"
+curl -sI http://gnatsupreme.com/
+
+# Submit a scan and poll it (the API is asynchronous -- a single POST does not return the result)
+curl -s -X POST "https://observatory-api.mdn.mozilla.net/api/v2/scan?host=fapem.milifeghana.com"
+curl -s "https://observatory-api.mdn.mozilla.net/api/v2/analyze?host=fapem.milifeghana.com"
+curl -s -X POST "https://observatory-api.mdn.mozilla.net/api/v2/scan?host=gnatsupreme.com"
+curl -s "https://observatory-api.mdn.mozilla.net/api/v2/analyze?host=gnatsupreme.com"
+```
+
+Also confirm a credentialed API request made while the page is loaded from gnatsupreme.com actually works end to end (log in via gnatsupreme.com and submit any form) -- this exercises `FRONTEND_ORIGIN_ALIASES`, which the headers above don't touch.
 
 ## 7. Backups
 

@@ -61,6 +61,8 @@ export default function MemberHome({ section = "profile" }: { section?: MemberPo
   );
   const [completionBusy, setCompletionBusy] = useState(false);
   const [completionError, setCompletionError] = useState("");
+  const [spouseLinkBusyId, setSpouseLinkBusyId] = useState<number | null>(null);
+  const [spouseLinkError, setSpouseLinkError] = useState("");
 
   const loadProfile = async () => {
     const res = await api.get("/member-portal/profile");
@@ -124,6 +126,19 @@ export default function MemberHome({ section = "profile" }: { section?: MemberPo
       setCompletionError(getApiError(error)?.message || "Unable to save this preference.");
     } finally {
       setCompletionBusy(false);
+    }
+  };
+
+  const respondToSpouseLink = async (spouseId: number, accept: boolean) => {
+    setSpouseLinkBusyId(spouseId);
+    setSpouseLinkError("");
+    try {
+      await api.post(`/member-portal/spouse-link/${spouseId}/confirm`, { accept });
+      await loadProfile();
+    } catch (error: unknown) {
+      setSpouseLinkError(getApiError(error)?.message || "Unable to save your response.");
+    } finally {
+      setSpouseLinkBusyId(null);
     }
   };
 
@@ -223,6 +238,70 @@ export default function MemberHome({ section = "profile" }: { section?: MemberPo
                   </Link>
                 </div>
               </section>
+
+              {profile.linkedAsSpouseOf.length > 0 && (
+                <section
+                  className="overflow-hidden rounded-2xl border border-border-default bg-(--surface-raised) md:col-span-2"
+                  aria-labelledby="spouse-link-title"
+                >
+                  <header className="border-b border-border-default bg-warning-soft px-5 py-5 sm:px-6">
+                    <div className="mb-2 flex items-center gap-2 text-[10.5px] font-bold uppercase tracking-[0.07em] text-warning">
+                      <span
+                        aria-hidden="true"
+                        className="grid size-5 place-items-center rounded-full bg-(--surface-raised)"
+                      >
+                        !
+                      </span>
+                      Spouse check
+                    </div>
+                    <h2
+                      id="spouse-link-title"
+                      className="text-[17px] font-extrabold text-text-strong"
+                    >
+                      Someone has declared you as their spouse
+                    </h2>
+                  </header>
+                  {spouseLinkError && (
+                    <p
+                      role="alert"
+                      className="mx-5 mt-4 rounded-lg bg-danger-soft px-3 py-2 text-[11.5px] font-semibold text-danger sm:mx-6"
+                    >
+                      {spouseLinkError}
+                    </p>
+                  )}
+                  <ul className="divide-y divide-border-default">
+                    {profile.linkedAsSpouseOf.map((link) => (
+                      <li
+                        key={link.id}
+                        className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6"
+                      >
+                        <p className="text-[12.5px] text-ink">
+                          <strong>{link.member.fullName}</strong> ({link.member.controllerId}) has
+                          recorded you as their spouse. Is this correct?
+                        </p>
+                        <div className="flex shrink-0 gap-2">
+                          <button
+                            type="button"
+                            disabled={spouseLinkBusyId === link.id}
+                            onClick={() => void respondToSpouseLink(link.id, true)}
+                            className="min-h-9 rounded-lg bg-action-primary px-3.5 text-[12px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {spouseLinkBusyId === link.id ? "Saving…" : "Yes, that's correct"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={spouseLinkBusyId === link.id}
+                            onClick={() => void respondToSpouseLink(link.id, false)}
+                            className="min-h-9 rounded-lg border border-border-default px-3.5 text-[12px] font-semibold text-text-strong disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            Not me
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
 
               {profileCompletion && !profileCompletion.complete && (
                 <section

@@ -754,6 +754,24 @@ export default function MemberDetail() {
               ) : (
                 <div className="text-[12.5px] text-text-muted">No spouse on record.</div>
               )}
+              {member.linkedAsSpouseOf.length > 0 && (
+                <div className="mt-4 space-y-1.5 border-t border-border-default pt-4">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">
+                    Also declared as a spouse
+                  </p>
+                  {member.linkedAsSpouseOf.map((entry) => (
+                    <p key={entry.id} className="text-[12.5px]">
+                      <Link
+                        to={`/members/${entry.member.id}`}
+                        className="font-semibold text-action-primary hover:underline"
+                      >
+                        {entry.member.fullName} ({entry.member.controllerId}) →
+                      </Link>{" "}
+                      <span className="text-text-muted">recorded this member as their spouse</span>
+                    </p>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="member-panel member-panel--beneficiaries">

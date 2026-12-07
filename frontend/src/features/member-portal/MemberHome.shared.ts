@@ -10,6 +10,12 @@ export type Spouse = {
   fullName: string;
   ghanaCardId: string | null;
 };
+// A Spouse row elsewhere (someone else's own declaration) whose Ghana Card ID matched this
+// member's own card -- not yet confirmed or declined by this member.
+export type PendingSpouseLink = {
+  id: number;
+  member: { id: number; controllerId: string; fullName: string };
+};
 export type MemberProfile = {
   id: number;
   controllerId: string;
@@ -27,6 +33,7 @@ export type MemberProfile = {
     region: { id: number; name: string };
   } | null;
   spouse: Spouse | null;
+  linkedAsSpouseOf: PendingSpouseLink[];
   beneficiaries: Beneficiary[];
 };
 export type BenefitLine = {

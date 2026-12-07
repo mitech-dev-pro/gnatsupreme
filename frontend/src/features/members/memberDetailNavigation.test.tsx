@@ -26,6 +26,7 @@ const fixture = (id = 17) => ({
   district: null,
   region: null,
   spouse: null,
+  linkedAsSpouseOf: [],
   beneficiaries: [],
   createdBy: null,
 });

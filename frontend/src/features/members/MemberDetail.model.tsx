@@ -41,6 +41,15 @@ export type MemberDetailData = {
   // Only meaningful when there's no district -- see Member.regionId in schema.prisma.
   region: { id: number; name: string } | null;
   spouse: Spouse | null;
+  // The reciprocal side of spouse.linkedMember -- every Spouse row elsewhere (under a DIFFERENT
+  // member) whose Ghana Card ID matched this member's own card. Empty for most members; when
+  // populated, this member is independently enrolled AND someone else has declared them as their
+  // spouse.
+  linkedAsSpouseOf: {
+    id: number;
+    fullName: string;
+    member: { id: number; controllerId: string; fullName: string };
+  }[];
   beneficiaries: Beneficiary[];
   createdBy: { id: number; fullName: string } | null;
 };

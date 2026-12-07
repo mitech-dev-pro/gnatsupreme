@@ -340,6 +340,7 @@ memberRouter.post("/", async (request, response) => {
     beneficiaries,
     districtId: _districtId,
     regionId: _regionId,
+    quickAdd: _quickAdd,
     ...memberData
   } = parsed.data;
   const createMember = () =>

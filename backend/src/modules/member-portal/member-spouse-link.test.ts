@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
+import { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 import { postHandler, stub } from "../../test/fixtures.js";
 import { memberPortalRouter } from "./member-portal.routes.js";
@@ -177,4 +178,38 @@ test("a spouse row not linked to this member is not found", async (t) => {
 
   assert.equal(res.code, 404);
   assert.equal(writes.create.mock.callCount(), 0);
+});
+
+test("a ghanaCardId race during confirmation reports the real violated field, not a generic message", async (t) => {
+  stub(t, prisma.spouse, "findFirst", async () => ({
+    id: 13,
+    member: {
+      id: 20,
+      controllerId: "GLORIA1",
+      fullName: "Gloria Adubea",
+      ghanaCardId: "GHA-012345678-9",
+    },
+  }));
+  stub(t, prisma.member, "findUnique", async () => ({ spouse: null }));
+  stub(t, prisma, "$transaction", async (callback: (tx: typeof prisma) => Promise<unknown>) =>
+    callback(prisma),
+  );
+  stub(t, prisma.spouse, "create", async () => {
+    throw new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
+      code: "P2002",
+      clientVersion: "test",
+      meta: { target: ["ghana_card_id"] },
+    });
+  });
+  const audit = stub(t, prisma.auditLog, "create", async (args: unknown) => args);
+
+  const res = response();
+  await confirm(request({ spouseId: "13" }, { accept: true }), res);
+
+  assert.equal(res.code, 409);
+  assert.deepEqual(res.body, {
+    success: false,
+    message: "Ghana Card ID is already in use by another record.",
+  });
+  assert.equal(audit.mock.callCount(), 0);
 });

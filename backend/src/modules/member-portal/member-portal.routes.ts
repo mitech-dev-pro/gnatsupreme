@@ -10,6 +10,7 @@ import { z } from "zod";
 
 import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
+import { uniqueFieldLabel, uniqueViolationField } from "../../lib/prisma-errors.js";
 import { getCurrentBenefitPlan } from "../benefits/benefit.service.js";
 import {
   authenticateMember,
@@ -219,10 +220,14 @@ memberPortalRouter.post("/spouse-link/:spouseId/confirm", async (request, respon
       });
     });
   } catch (error) {
-    if ((error as { code?: string }).code === "P2002") {
+    // Covers both a genuine ghanaCardId race (someone else's row just claimed it) and a
+    // concurrent double-submit of this same confirmation racing on Spouse.memberId's own
+    // uniqueness -- uniqueFieldLabel reports whichever one actually fired, rather than assuming.
+    const violatedField = uniqueViolationField(error);
+    if (violatedField !== null) {
       response.status(409).json({
         success: false,
-        message: "This Ghana Card ID is already registered to another spouse.",
+        message: `${uniqueFieldLabel(violatedField)} is already in use by another record.`,
       });
       return;
     }

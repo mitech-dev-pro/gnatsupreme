@@ -16,6 +16,7 @@ const Dashboard = lazy(() => import("@/pages/Dashboard"));
 const MembersList = lazy(() => import("@/pages/members/MembersList"));
 const MemberDetail = lazy(() => import("@/pages/members/MemberDetail"));
 const AddMember = lazy(() => import("@/pages/members/AddMember"));
+const QuickAddMember = lazy(() => import("@/pages/members/QuickAddMember"));
 const UploadMembers = lazy(() => import("@/pages/members/UploadMembers"));
 const ImportReview = lazy(() => import("@/pages/members/ImportReview"));
 const Report20Upload = lazy(() => import("@/pages/imports/Report20Upload"));
@@ -61,6 +62,7 @@ export default function App() {
                   <Route path="/" element={<Dashboard />} />
                   <Route path="/members" element={<MembersList />} />
                   <Route path="/members/new" element={<AddMember />} />
+                  <Route path="/members/quick-add" element={<QuickAddMember />} />
                   <Route path="/members/upload" element={<UploadMembers />} />
                   <Route path="/members/upload/:id" element={<ImportReview />} />
                   <Route path="/members/:id" element={<MemberDetail />} />

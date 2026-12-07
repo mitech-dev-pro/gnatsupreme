@@ -121,11 +121,16 @@ export default function AddMember() {
         }
         actions={
           !reviewing ? (
-            <div className="enroll-progress" aria-live="polite">
-              <strong>
-                {completedRequired}/{requiredValues.length}
-              </strong>
-              <span>required fields complete</span>
+            <div className="flex flex-col items-end gap-1.5">
+              <div className="enroll-progress" aria-live="polite">
+                <strong>
+                  {completedRequired}/{requiredValues.length}
+                </strong>
+                <span>required fields complete</span>
+              </div>
+              <Link to="/members/quick-add" className="text-[12.5px] font-semibold">
+                Only have the basics? Quick add instead
+              </Link>
             </div>
           ) : undefined
         }

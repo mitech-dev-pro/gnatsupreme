@@ -9,7 +9,7 @@ import { useMemberAuth } from "@/lib/MemberAuthContext";
 import { useOrganizationSettings } from "@/lib/OrganizationSettingsContext";
 import { isMinor } from "@/lib/utils";
 import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { BeneficiaryForm } from "./BeneficiaryForm";
 import { MemberDetailsForm } from "./MemberDetailsForm";
 import { MemberEmailForm } from "./MemberEmailForm";
@@ -51,14 +51,6 @@ export default function MemberHome({ section = "profile" }: { section?: MemberPo
   const [requestComposer, setRequestComposer] = useState<
     "MEMBER_DETAILS" | "SPOUSE" | "BENEFICIARY_ADD" | null
   >(null);
-  // Endorsements consolidates the old separate "My Covered lives" page as a sub-tab here,
-  // rather than a 5th sidebar item.
-  // Lets "My Household" (MemberPortalLayout's secondary nav) deep-link straight into this
-  // sub-tab -- otherwise a user only discovers it exists by already being on this page.
-  const [searchParams] = useSearchParams();
-  const [endorsementsTab, setEndorsementsTab] = useState<"requests" | "household">(
-    searchParams.get("tab") === "household" ? "household" : "requests",
-  );
   const [completionBusy, setCompletionBusy] = useState(false);
   const [completionError, setCompletionError] = useState("");
   const [spouseLinkBusyId, setSpouseLinkBusyId] = useState<number | null>(null);
@@ -190,9 +182,7 @@ export default function MemberHome({ section = "profile" }: { section?: MemberPo
           Loading your profile…
         </div>
       ) : profile ? (
-        <div
-          className={`grid grid-cols-1 gap-4 md:grid-cols-2 xl:gap-5 ${section === "requests" && endorsementsTab === "household" ? "lg:grid-cols-[minmax(280px,0.8fr)_minmax(0,1.4fr)]" : ""}`}
-        >
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:gap-5">
           {section === "profile" && (
             <>
               <section
@@ -241,32 +231,221 @@ export default function MemberHome({ section = "profile" }: { section?: MemberPo
 
               <section
                 className="overflow-hidden rounded-2xl border border-border-default bg-(--surface-raised) md:col-span-2"
-                aria-labelledby="covered-lives-summary-title"
+                aria-labelledby="household-title"
               >
                 <div className="flex flex-col gap-4 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                   <div>
                     <h2
-                      id="covered-lives-summary-title"
-                      className="text-[15px] font-bold text-text-strong"
+                      id="household-title"
+                      className="text-[18px] font-extrabold text-text-strong"
                     >
-                      Covered lives
+                      Your covered lives
                     </h2>
                     <p className="mt-1 text-[11.5px] text-text-muted">
-                      {profile.spouse
-                        ? `Spouse: ${profile.spouse.fullName}`
-                        : "No spouse on record"}
-                      {" · "}
-                      {profile.beneficiaries.length}{" "}
-                      {profile.beneficiaries.length === 1 ? "beneficiary" : "beneficiaries"}
+                      Review the spouse and beneficiaries connected to your membership.
                     </p>
                   </div>
-                  <Link
-                    to="/member/requests?tab=household"
-                    className="shrink-0 rounded-lg bg-action-primary px-4 py-2.5 text-center text-[12px] font-bold text-white no-underline"
-                  >
-                    View covered lives
-                  </Link>
+                  <div className="flex gap-5 text-[11px] text-text-muted">
+                    <span>
+                      <strong className="block text-[17px] text-text-strong">
+                        {profile.spouse ? 1 : 0}
+                      </strong>{" "}
+                      spouse
+                    </span>
+                    <span>
+                      <strong className="block text-[17px] text-text-strong">
+                        {profile.beneficiaries.length}
+                      </strong>{" "}
+                      beneficiaries
+                    </span>
+                    <span>
+                      <strong className="block text-[17px] text-text-strong">
+                        {
+                          requests.filter(
+                            (request) =>
+                              request.status === "PENDING" && request.type !== "MEMBER_DETAILS",
+                          ).length
+                        }
+                      </strong>{" "}
+                      pending
+                    </span>
+                  </div>
                 </div>
+              </section>
+
+              <section
+                className="rounded-2xl border border-border-default bg-(--surface-raised) p-5"
+                aria-labelledby="spouse-title"
+              >
+                <div className="mb-3 flex items-center justify-between">
+                  <div>
+                    <h2 id="spouse-title" className="text-[15px] font-bold text-text-strong">
+                      Spouse
+                    </h2>
+                    <p className="mt-0.5 text-[10.5px] text-text-muted">
+                      {profile.spouse
+                        ? "One spouse is recorded"
+                        : "No spouse is currently recorded"}
+                    </p>
+                  </div>
+                  {!editingSpouse &&
+                    (spousePending ? (
+                      <span className="rounded-full bg-warning-soft px-2.5 py-0.5 text-[11px] font-semibold text-warning-accent">
+                        Review pending
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setEditingSpouse(true)}
+                        className="min-h-9 rounded-lg border border-border-default px-3 text-[11.5px] font-semibold text-action-primary hover:bg-surface-subtle"
+                      >
+                        {profile.spouse ? "Request update" : "Add spouse"}
+                      </button>
+                    ))}
+                </div>
+                {profile.spouse ? (
+                  <dl className="mt-4 divide-y divide-border-default text-[13px]">
+                    <div className="py-2.5">
+                      <dt className="text-text-muted">Full Name</dt>
+                      <dd className="mt-0.5 font-semibold text-ink">{profile.spouse.fullName}</dd>
+                    </div>
+                    <div className="py-2.5">
+                      <dt className="text-text-muted">Ghana Card ID</dt>
+                      <dd className="mt-0.5 wrap-break-word font-semibold text-ink">
+                        {profile.spouse.ghanaCardId ?? "Not provided"}
+                      </dd>
+                    </div>
+                  </dl>
+                ) : (
+                  <div className="text-[13px] text-text-muted">No spouse on record.</div>
+                )}
+                {editingSpouse && (
+                  <SpouseForm
+                    spouse={profile.spouse}
+                    onClose={() => setEditingSpouse(false)}
+                    onSubmitted={afterRequestSubmitted}
+                  />
+                )}
+              </section>
+
+              <section
+                className="rounded-2xl border border-border-default bg-(--surface-raised) p-5"
+                aria-labelledby="beneficiaries-title"
+              >
+                <div className="mb-3 flex items-center justify-between">
+                  <div>
+                    <h2 id="beneficiaries-title" className="text-[15px] font-bold text-text-strong">
+                      Beneficiaries ({profile.beneficiaries.length}/10)
+                    </h2>
+                    <p className="mt-0.5 text-[10.5px] text-text-muted">
+                      People nominated to receive eligible benefits
+                    </p>
+                  </div>
+                  {!addingBeneficiary && profile.beneficiaries.length < 10 && (
+                    <button
+                      type="button"
+                      onClick={() => setAddingBeneficiary(true)}
+                      className="min-h-9 rounded-lg bg-action-primary px-3 text-[11.5px] font-bold text-white"
+                    >
+                      Add beneficiary
+                    </button>
+                  )}
+                </div>
+
+                {removeError && (
+                  <div className="mb-3 rounded-lg bg-danger-soft px-3 py-2 text-[12px] font-semibold text-danger">
+                    {removeError}
+                  </div>
+                )}
+
+                {beneficiaryToRemove && (
+                  <div className="mb-4">
+                    <ConfirmationPanel
+                      title={`Remove ${beneficiaryToRemove.fullName}?`}
+                      description="A removal request will be sent for administrative review. The beneficiary remains on your record until the request is approved."
+                      confirmLabel="Request removal"
+                      busyLabel="Submitting…"
+                      busy={removingId === beneficiaryToRemove.id}
+                      onConfirm={() => void removeBeneficiary(beneficiaryToRemove)}
+                      onCancel={() => setBeneficiaryToRemove(null)}
+                    />
+                  </div>
+                )}
+
+                {profile.beneficiaries.length === 0 ? (
+                  <div className="text-[13px] text-text-muted">No beneficiaries on record.</div>
+                ) : (
+                  <ul className="divide-y divide-[#e5e9f0]">
+                    {profile.beneficiaries.map((b) => {
+                      const updatePending = pendingFor("BENEFICIARY_UPDATE", b.id);
+                      const removePending = pendingFor("BENEFICIARY_REMOVE", b.id);
+                      return (
+                        <li key={b.id} className="py-3">
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                            <div className="min-w-0">
+                              <span className="block truncate text-[13px] font-semibold text-ink">
+                                {b.fullName}
+                              </span>
+                              <span className="mt-0.5 block text-[11px] text-text-muted">
+                                {b.relationship.charAt(0) + b.relationship.slice(1).toLowerCase()}
+                                {isMinor(b.dateOfBirth) && " · Minor"}
+                              </span>
+                              {b.trusteeName && (
+                                <span className="mt-0.5 block text-[10.5px] text-text-muted">
+                                  Trustee: {b.trusteeName}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2.5">
+                              {updatePending || removePending ? (
+                                <span className="rounded-full bg-warning-soft px-2.5 py-0.5 text-[11px] font-semibold text-warning-accent">
+                                  Review pending
+                                </span>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setEditingBeneficiaryId(
+                                        editingBeneficiaryId === b.id ? null : b.id,
+                                      )
+                                    }
+                                    className="min-h-8 rounded-lg border border-border-default px-2.5 text-[11px] font-semibold text-text-strong"
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setBeneficiaryToRemove(b)}
+                                    disabled={removingId === b.id}
+                                    className="min-h-8 rounded-lg px-2.5 text-[11px] font-semibold text-danger hover:bg-danger-soft disabled:opacity-60"
+                                  >
+                                    Remove
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                          {editingBeneficiaryId === b.id && (
+                            <BeneficiaryForm
+                              beneficiary={b}
+                              onClose={() => setEditingBeneficiaryId(null)}
+                              onSubmitted={afterRequestSubmitted}
+                            />
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+
+                {addingBeneficiary && (
+                  <BeneficiaryForm
+                    beneficiary={null}
+                    onClose={() => setAddingBeneficiary(false)}
+                    onSubmitted={afterRequestSubmitted}
+                  />
+                )}
               </section>
 
               {profile.linkedAsSpouseOf.length > 0 && (
@@ -758,253 +937,6 @@ export default function MemberHome({ section = "profile" }: { section?: MemberPo
             </>
           )}
 
-          {section === "requests" && (
-            <div
-              className="flex gap-1 rounded-lg bg-surface-subtle p-1 md:col-span-2"
-              role="tablist"
-              aria-label="Endorsements"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={endorsementsTab === "requests"}
-                onClick={() => setEndorsementsTab("requests")}
-                className={`min-h-9 flex-1 rounded-lg px-3 text-[11.5px] font-bold transition focus:outline-none focus-visible:shadow-focus ${endorsementsTab === "requests" ? "bg-(--surface-raised) text-(--brand-primary) shadow-inset-panel" : "text-text-muted hover:text-ink"}`}
-              >
-                Requests history
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={endorsementsTab === "household"}
-                onClick={() => setEndorsementsTab("household")}
-                className={`min-h-9 flex-1 rounded-lg px-3 text-[11.5px] font-bold transition focus:outline-none focus-visible:shadow-focus ${endorsementsTab === "household" ? "bg-(--surface-raised) text-(--brand-primary) shadow-inset-panel" : "text-text-muted hover:text-ink"}`}
-              >
-                Household
-              </button>
-            </div>
-          )}
-
-          {section === "requests" && endorsementsTab === "household" && (
-            <section
-              className="overflow-hidden rounded-2xl border border-border-default bg-(--surface-raised) md:col-span-2"
-              aria-labelledby="household-title"
-            >
-              <div className="flex flex-col gap-4 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-                <div>
-                  <h2 id="household-title" className="text-[18px] font-extrabold text-text-strong">
-                    Your covered lives
-                  </h2>
-                  <p className="mt-1 text-[11.5px] text-text-muted">
-                    Review the spouse and beneficiaries connected to your membership.
-                  </p>
-                </div>
-                <div className="flex gap-5 text-[11px] text-text-muted">
-                  <span>
-                    <strong className="block text-[17px] text-text-strong">
-                      {profile.spouse ? 1 : 0}
-                    </strong>{" "}
-                    spouse
-                  </span>
-                  <span>
-                    <strong className="block text-[17px] text-text-strong">
-                      {profile.beneficiaries.length}
-                    </strong>{" "}
-                    beneficiaries
-                  </span>
-                  <span>
-                    <strong className="block text-[17px] text-text-strong">
-                      {
-                        requests.filter(
-                          (request) =>
-                            request.status === "PENDING" && request.type !== "MEMBER_DETAILS",
-                        ).length
-                      }
-                    </strong>{" "}
-                    pending
-                  </span>
-                </div>
-              </div>
-            </section>
-          )}
-
-          {section === "requests" && endorsementsTab === "household" && (
-            <section
-              className="rounded-2xl border border-border-default bg-(--surface-raised) p-5"
-              aria-labelledby="spouse-title"
-            >
-              <div className="mb-3 flex items-center justify-between">
-                <div>
-                  <h2 id="spouse-title" className="text-[15px] font-bold text-text-strong">
-                    Spouse
-                  </h2>
-                  <p className="mt-0.5 text-[10.5px] text-text-muted">
-                    {profile.spouse ? "One spouse is recorded" : "No spouse is currently recorded"}
-                  </p>
-                </div>
-                {!editingSpouse &&
-                  (spousePending ? (
-                    <span className="rounded-full bg-warning-soft px-2.5 py-0.5 text-[11px] font-semibold text-warning-accent">
-                      Review pending
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setEditingSpouse(true)}
-                      className="min-h-9 rounded-lg border border-border-default px-3 text-[11.5px] font-semibold text-action-primary hover:bg-surface-subtle"
-                    >
-                      {profile.spouse ? "Request update" : "Add spouse"}
-                    </button>
-                  ))}
-              </div>
-              {profile.spouse ? (
-                <dl className="mt-4 divide-y divide-border-default text-[13px]">
-                  <div className="py-2.5">
-                    <dt className="text-text-muted">Full Name</dt>
-                    <dd className="mt-0.5 font-semibold text-ink">{profile.spouse.fullName}</dd>
-                  </div>
-                  <div className="py-2.5">
-                    <dt className="text-text-muted">Ghana Card ID</dt>
-                    <dd className="mt-0.5 wrap-break-word font-semibold text-ink">
-                      {profile.spouse.ghanaCardId ?? "Not provided"}
-                    </dd>
-                  </div>
-                </dl>
-              ) : (
-                <div className="text-[13px] text-text-muted">No spouse on record.</div>
-              )}
-              {editingSpouse && (
-                <SpouseForm
-                  spouse={profile.spouse}
-                  onClose={() => setEditingSpouse(false)}
-                  onSubmitted={afterRequestSubmitted}
-                />
-              )}
-            </section>
-          )}
-
-          {section === "requests" && endorsementsTab === "household" && (
-            <section
-              className="rounded-2xl border border-border-default bg-(--surface-raised) p-5"
-              aria-labelledby="beneficiaries-title"
-            >
-              <div className="mb-3 flex items-center justify-between">
-                <div>
-                  <h2 id="beneficiaries-title" className="text-[15px] font-bold text-text-strong">
-                    Beneficiaries ({profile.beneficiaries.length}/10)
-                  </h2>
-                  <p className="mt-0.5 text-[10.5px] text-text-muted">
-                    People nominated to receive eligible benefits
-                  </p>
-                </div>
-                {!addingBeneficiary && profile.beneficiaries.length < 10 && (
-                  <button
-                    type="button"
-                    onClick={() => setAddingBeneficiary(true)}
-                    className="min-h-9 rounded-lg bg-action-primary px-3 text-[11.5px] font-bold text-white"
-                  >
-                    Add beneficiary
-                  </button>
-                )}
-              </div>
-
-              {removeError && (
-                <div className="mb-3 rounded-lg bg-danger-soft px-3 py-2 text-[12px] font-semibold text-danger">
-                  {removeError}
-                </div>
-              )}
-
-              {beneficiaryToRemove && (
-                <div className="mb-4">
-                  <ConfirmationPanel
-                    title={`Remove ${beneficiaryToRemove.fullName}?`}
-                    description="A removal request will be sent for administrative review. The beneficiary remains on your record until the request is approved."
-                    confirmLabel="Request removal"
-                    busyLabel="Submitting…"
-                    busy={removingId === beneficiaryToRemove.id}
-                    onConfirm={() => void removeBeneficiary(beneficiaryToRemove)}
-                    onCancel={() => setBeneficiaryToRemove(null)}
-                  />
-                </div>
-              )}
-
-              {profile.beneficiaries.length === 0 ? (
-                <div className="text-[13px] text-text-muted">No beneficiaries on record.</div>
-              ) : (
-                <ul className="divide-y divide-[#e5e9f0]">
-                  {profile.beneficiaries.map((b) => {
-                    const updatePending = pendingFor("BENEFICIARY_UPDATE", b.id);
-                    const removePending = pendingFor("BENEFICIARY_REMOVE", b.id);
-                    return (
-                      <li key={b.id} className="py-3">
-                        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                          <div className="min-w-0">
-                            <span className="block truncate text-[13px] font-semibold text-ink">
-                              {b.fullName}
-                            </span>
-                            <span className="mt-0.5 block text-[11px] text-text-muted">
-                              {b.relationship.charAt(0) + b.relationship.slice(1).toLowerCase()}
-                              {isMinor(b.dateOfBirth) && " · Minor"}
-                            </span>
-                            {b.trusteeName && (
-                              <span className="mt-0.5 block text-[10.5px] text-text-muted">
-                                Trustee: {b.trusteeName}
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex shrink-0 items-center gap-2.5">
-                            {updatePending || removePending ? (
-                              <span className="rounded-full bg-warning-soft px-2.5 py-0.5 text-[11px] font-semibold text-warning-accent">
-                                Review pending
-                              </span>
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setEditingBeneficiaryId(
-                                      editingBeneficiaryId === b.id ? null : b.id,
-                                    )
-                                  }
-                                  className="min-h-8 rounded-lg border border-border-default px-2.5 text-[11px] font-semibold text-text-strong"
-                                >
-                                  Edit
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setBeneficiaryToRemove(b)}
-                                  disabled={removingId === b.id}
-                                  className="min-h-8 rounded-lg px-2.5 text-[11px] font-semibold text-danger hover:bg-danger-soft disabled:opacity-60"
-                                >
-                                  Remove
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                        {editingBeneficiaryId === b.id && (
-                          <BeneficiaryForm
-                            beneficiary={b}
-                            onClose={() => setEditingBeneficiaryId(null)}
-                            onSubmitted={afterRequestSubmitted}
-                          />
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-
-              {addingBeneficiary && (
-                <BeneficiaryForm
-                  beneficiary={null}
-                  onClose={() => setAddingBeneficiary(false)}
-                  onSubmitted={afterRequestSubmitted}
-                />
-              )}
-            </section>
-          )}
-
           {section === "coverage" && benefitPlan && (
             <section
               className="overflow-hidden rounded-2xl border border-border-default bg-(--surface-raised) md:col-span-2"
@@ -1109,7 +1041,7 @@ export default function MemberHome({ section = "profile" }: { section?: MemberPo
             </section>
           )}
 
-          {section === "requests" && endorsementsTab === "requests" && (
+          {section === "requests" && (
             <section
               className="overflow-hidden rounded-2xl border border-border-default bg-(--surface-raised) md:col-span-2"
               aria-labelledby="new-request-heading"
@@ -1206,20 +1138,19 @@ export default function MemberHome({ section = "profile" }: { section?: MemberPo
                 </div>
               )}
               <footer className="border-t border-border-default px-4 py-3 text-[11px] text-text-muted sm:px-5">
-                To update or remove an existing beneficiary, use the{" "}
-                <button
-                  type="button"
-                  onClick={() => setEndorsementsTab("household")}
+                To update or remove an existing beneficiary, go to{" "}
+                <Link
+                  to="/member"
                   className="font-bold text-(--brand-primary) underline-offset-2 hover:underline"
                 >
-                  Household
-                </button>{" "}
-                tab and select that person.
+                  Member Details
+                </Link>{" "}
+                and select that person.
               </footer>
             </section>
           )}
 
-          {section === "requests" && endorsementsTab === "requests" && (
+          {section === "requests" && (
             <MemberChangeRequests
               items={requests}
               profile={profile}

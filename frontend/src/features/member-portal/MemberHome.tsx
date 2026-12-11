@@ -239,6 +239,36 @@ export default function MemberHome({ section = "profile" }: { section?: MemberPo
                 </div>
               </section>
 
+              <section
+                className="overflow-hidden rounded-2xl border border-border-default bg-(--surface-raised) md:col-span-2"
+                aria-labelledby="covered-lives-summary-title"
+              >
+                <div className="flex flex-col gap-4 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                  <div>
+                    <h2
+                      id="covered-lives-summary-title"
+                      className="text-[15px] font-bold text-text-strong"
+                    >
+                      Covered lives
+                    </h2>
+                    <p className="mt-1 text-[11.5px] text-text-muted">
+                      {profile.spouse
+                        ? `Spouse: ${profile.spouse.fullName}`
+                        : "No spouse on record"}
+                      {" · "}
+                      {profile.beneficiaries.length}{" "}
+                      {profile.beneficiaries.length === 1 ? "beneficiary" : "beneficiaries"}
+                    </p>
+                  </div>
+                  <Link
+                    to="/member/requests?tab=household"
+                    className="shrink-0 rounded-lg bg-action-primary px-4 py-2.5 text-center text-[12px] font-bold text-white no-underline"
+                  >
+                    View covered lives
+                  </Link>
+                </div>
+              </section>
+
               {profile.linkedAsSpouseOf.length > 0 && (
                 <section
                   className="overflow-hidden rounded-2xl border border-border-default bg-(--surface-raised) md:col-span-2"
